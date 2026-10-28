@@ -102,7 +102,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
     setErrorMsg(null);
     setSuccessNotice(null);
 
-    const emailCheck = checkEmailValidity(email);
+    const sanitizedEmail = email.trim().toLowerCase();
+    setEmail(sanitizedEmail);
+
+    const emailCheck = checkEmailValidity(sanitizedEmail);
     if (!emailCheck.valid) {
       setErrorMsg(emailCheck.error || 'Invalid email address.');
       return;
@@ -113,7 +116,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
       const res = await fetch('/api/auth/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+        body: JSON.stringify({ email: sanitizedEmail }),
       });
 
       const data = await res.json();
@@ -126,7 +129,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
 
       setCodeSent(true);
       setCodeCountdown(data.cooldownSeconds || 60); // 60s cooldown
-      setSuccessNotice(data.message || `A 6-digit verification code has been dispatched to ${email.trim()}.`);
+      setSuccessNotice(data.message || `A 6-digit verification code has been dispatched to ${sanitizedEmail}.`);
       if (data.devCode) {
         setDevCodeHint(data.devCode);
       }
@@ -139,7 +142,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
 
   const validateForm = (): boolean => {
     setErrorMsg(null);
-    const emailCheck = checkEmailValidity(email);
+    const sanitizedEmail = email.trim().toLowerCase();
+    const emailCheck = checkEmailValidity(sanitizedEmail);
     if (!emailCheck.valid) {
       setErrorMsg(emailCheck.error || 'Please enter a valid email address.');
       return false;
@@ -179,10 +183,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
     setErrorMsg(null);
 
     const endpoint = activeTab === 'register' ? '/api/auth/register' : '/api/auth/login';
+    const sanitizedEmail = email.trim().toLowerCase();
+    setEmail(sanitizedEmail);
+
     const payload =
       activeTab === 'register'
         ? {
-            email: email.trim().toLowerCase(),
+            email: sanitizedEmail,
             password,
             confirmPassword,
             otp: verificationCode.trim(),
@@ -190,7 +197,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
             telegramUsername: telegramUsername.trim() || undefined,
           }
         : {
-            email: email.trim().toLowerCase(),
+            email: sanitizedEmail,
             password,
           };
 
@@ -324,7 +331,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
                   placeholder="you@domain.com"
                   value={email}
                   onChange={(e) => {
-                    setEmail(e.target.value);
+                    setEmail(e.target.value.trim().toLowerCase());
                     setErrorMsg(null);
                   }}
                   className="w-full glass-input pl-9 pr-3 py-2.5 text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-slate-200 dark:border-slate-700"

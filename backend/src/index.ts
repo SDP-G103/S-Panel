@@ -90,7 +90,7 @@ app.use('/api/', globalLimiter);
 // Auth rate limiter on /api/auth/ to prevent brute-force attacks
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // Strict maximum 5 attempts per 15 minutes
+  max: process.env.NODE_ENV === 'production' ? 10 : 100, // Strict 10 in prod, 100 in dev test
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many authentication attempts. Please wait 15 minutes before retrying.' },
@@ -102,10 +102,10 @@ app.use('/api/auth/send-verification-code', authLimiter);
 // Payment / KHQR rate limiter to prevent invoice flooding & resource exhaustion
 const paymentQRLimiter = rateLimit({
   windowMs: 10 * 60 * 1000, // 10 minutes
-  max: 5, // Strict maximum 5 QR generation requests per 10 minutes
+  max: process.env.NODE_ENV === 'production' ? 10 : 100, // Strict 10 in prod, 100 in dev test
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Payment invoice limit reached. Maximum 5 QR codes per 10 minutes.' },
+  message: { error: 'Payment invoice limit reached. Maximum 10 QR codes per 10 minutes.' },
 });
 app.use('/api/payments/khqr/generate', paymentQRLimiter);
 app.use('/api/wallet/khqr/generate', paymentQRLimiter);

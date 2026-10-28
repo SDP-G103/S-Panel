@@ -222,8 +222,24 @@ async function runTests() {
     assert(Boolean(validDepositRes.data.bill_number), 'Unique bill number generated');
     assert(Boolean(validDepositRes.data.qr_string), 'ACLEDA KHQR string constructed');
     createdBillNumber = validDepositRes.data.bill_number;
+
+    // SMM Order Wallet Balance Protection: User with $0.00 balance attempting to order must be rejected BEFORE third-party API
+    try {
+      await axios.post(
+        `${BASE_URL}/api/smm/order`,
+        { serviceId: '5215', link: 'https://facebook.com/testpage', quantity: 1000 },
+        { headers: { Authorization: `Bearer ${userToken}` } }
+      );
+      assert(false, 'Order with insufficient funds must be rejected');
+    } catch (err: any) {
+      assert(err.response?.status === 400, 'SMM order rejected with HTTP 400 due to insufficient funds (Wallet Protection)');
+      assert(
+        Boolean(err.response?.data?.error?.includes('Insufficient')),
+        'Error explicitly indicates Insufficient funds/balance'
+      );
+    }
   } catch (err: any) {
-    assert(false, 'Deposit input validation', err.response?.data?.error || err.message);
+    assert(false, 'Deposit & Order input validation', err.response?.data?.error || err.message);
   }
 
   // 5. Transaction Status & Real DB Integration Check

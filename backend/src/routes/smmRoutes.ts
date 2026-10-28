@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import prisma from '../db/prisma.js';
 import { smmService } from '../services/smmService.js';
 import { SERVICES, findService } from '../config/services.js';
+import { executeProtectedSmmOrder } from '../controllers/orderController.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_jwt_key_production_grade_min32chars';
@@ -195,7 +196,7 @@ router.post('/order', async (req: Request, res: Response): Promise<void> => {
     const totalCost = parseFloat(((pricePer1k / 1000) * qty).toFixed(4));
     const providerCost = parseFloat((((serviceConfig.providerRatePer1k || 0.3882) / 1000) * qty).toFixed(4));
 
-    // 5. Authenticate user and verify sufficient balance
+    // 5. Authenticate user
     const user = await resolveUser(req);
     if (!user) {
       res.status(401).json({
@@ -205,115 +206,15 @@ router.post('/order', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    if (user.balance < totalCost) {
-      res.status(400).json({
-        success: false,
-        error: `Insufficient balance. Required: $${totalCost.toFixed(4)}, Available: $${user.balance.toFixed(4)}. Please deposit funds.`,
-      });
+    const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket?.remoteAddress;
+    const result = await executeProtectedSmmOrder(user.id, serviceId, link, qty, clientIp);
+
+    if (!result.success) {
+      res.status(400).json(result);
       return;
     }
 
-    // 6. Ensure Service is synced into SQLite DB (satisfying Order foreign key constraint)
-    if (!dbService) {
-      dbService = await prisma.service.upsert({
-        where: { id: serviceConfig.id },
-        update: {
-          name: serviceConfig.name,
-          category: serviceConfig.category,
-          ratePer1k: serviceConfig.pricePer1k,
-          costPer1k: serviceConfig.providerRatePer1k || 0.3882,
-          minQuantity: serviceConfig.min,
-          maxQuantity: serviceConfig.max,
-          providerServiceId: String(serviceConfig.providerServiceId),
-          isActive: true,
-        },
-        create: {
-          id: serviceConfig.id,
-          name: serviceConfig.name,
-          category: serviceConfig.category,
-          ratePer1k: serviceConfig.pricePer1k,
-          costPer1k: serviceConfig.providerRatePer1k || 0.3882,
-          minQuantity: serviceConfig.min,
-          maxQuantity: serviceConfig.max,
-          providerServiceId: String(serviceConfig.providerServiceId),
-          isActive: true,
-        },
-      });
-    }
-
-    // 7. Dispatch Order to SMMSpeed API (POST to https://smmspeed.top/api/v2)
-    // Payload: { key, action: "add", service: 5215, link, quantity }
-    let providerResult;
-    try {
-      providerResult = await smmService.addOrder(
-        serviceConfig.providerServiceId,
-        link.trim(),
-        qty
-      );
-    } catch (providerError: any) {
-      // Handle provider error WITHOUT deducting user balance
-      console.warn(`[SMM Route] Order rejected by SMMSpeed:`, providerError.message);
-      res.status(400).json({
-        success: false,
-        error: providerError.message || 'SMMSpeed provider rejected the order request.',
-      });
-      return;
-    }
-
-    const providerOrderId = providerResult.order;
-
-    // 8. Atomic Database Transaction: Deduct user balance & Save Order with status "Processing"
-    const [updatedUser, order] = await prisma.$transaction([
-      prisma.user.update({
-        where: { id: user.id },
-        data: { balance: { decrement: totalCost } },
-      }),
-      prisma.order.create({
-        data: {
-          userId: user.id,
-          serviceId: dbService.id,
-          link: link.trim(),
-          quantity: qty,
-          charge: totalCost,
-          cost: providerCost,
-          providerOrderId: String(providerOrderId),
-          status: 'Processing',
-        },
-      }),
-      prisma.systemLog.create({
-        data: {
-          userId: user.id,
-          action: 'SMM_ORDER_DISPATCHED',
-          payload: JSON.stringify({
-            providerOrderId,
-            serviceId: serviceConfig.id,
-            providerServiceId: serviceConfig.providerServiceId,
-            quantity: qty,
-            charge: totalCost,
-          }),
-        },
-      }),
-    ]);
-
-    // 9. Return success response
-    res.status(200).json({
-      success: true,
-      orderId: order.id,
-      providerOrderId: String(providerOrderId),
-      charge: totalCost,
-      newBalance: updatedUser.balance,
-      order: {
-        id: order.id,
-        serviceId: dbService.id,
-        serviceName: serviceConfig.name,
-        link: order.link,
-        quantity: order.quantity,
-        charge: order.charge,
-        status: order.status,
-        providerOrderId: order.providerOrderId,
-        createdAt: order.createdAt,
-      },
-    });
+    res.status(200).json(result);
   } catch (error: any) {
     console.error('[SMM Route] Order placement critical error:', error);
     res.status(500).json({
