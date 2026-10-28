@@ -240,7 +240,54 @@ router.post('/sync-orders', async (req: AuthenticatedRequest, res: Response): Pr
   }
 });
 
+// GET /api/admin/orders - List all recent orders for admin overview
+router.get('/orders', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const orders = await prisma.order.findMany({
+      take: 100,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: { select: { id: true, email: true } },
+        service: { select: { id: true, name: true, category: true } },
+      },
+    });
+    res.json({ orders });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/admin/users/:id/role - Update user role
+router.patch('/users/:id/role', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { role } = req.body;
+    if (!role || !['user', 'admin', 'USER', 'ADMIN'].includes(role)) {
+      res.status(400).json({ error: 'Invalid role provided' });
+      return;
+    }
+    const normalizedRole = role.toLowerCase();
+    const updated = await prisma.user.update({
+      where: { id },
+      data: { role: normalizedRole },
+      select: { id: true, email: true, role: true, balance: true },
+    });
+    await logSystemAction(req, 'ADMIN_UPDATE_ROLE', req.user!.id, { targetUserId: id, role: normalizedRole });
+    res.json({ message: 'User role updated', user: updated });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Payments & Deposit Slip Review Management
+router.get('/deposits', getPendingDeposits);
+router.get('/deposits/pending', getPendingDeposits);
+router.post('/deposits/:id/approve', approveDepositPayment);
+router.post('/deposits/approve', approveDepositPayment);
+router.post('/deposits/:id/reject', rejectDepositPayment);
+router.post('/deposits/reject', rejectDepositPayment);
+
+// Aliases for backward compatibility
 router.get('/payments/pending', getPendingDeposits);
 router.post('/payments/approve', approveDepositPayment);
 router.post('/payments/reject', rejectDepositPayment);

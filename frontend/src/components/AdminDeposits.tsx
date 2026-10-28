@@ -69,10 +69,19 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
   const fetchPendingDeposits = async (showAll = viewFilter === 'all') => {
     setLoading(true);
     try {
-      const url = apiUrl(showAll ? '/api/admin/payments/pending?all=true' : '/api/admin/payments/pending');
-      const res = await fetch(url, {
+      // First try /api/admin/deposits, fallback to /api/admin/payments/pending
+      let url = apiUrl(showAll ? '/api/admin/deposits?status=all' : '/api/admin/deposits?status=pending');
+      let res = await fetch(url, {
         headers: { Authorization: `Bearer ${token}` },
       });
+
+      if (!res.ok && res.status === 404) {
+        url = apiUrl(showAll ? '/api/admin/payments/pending?all=true' : '/api/admin/payments/pending');
+        res = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+
       const data = await res.json();
       if (res.ok) {
         const list = data.pending_deposits || data.deposits || [];
@@ -95,14 +104,15 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
     setTimeout(() => setCopiedBill(null), 2000);
   };
 
-  const handleApprove = async (billNumber: string) => {
-    if (!window.confirm(`តើអ្នកពិតជាចង់អនុម័តវិក្កយបត្រ ${billNumber} នេះមែនទេ? (Approve deposit?)`)) {
+  const handleApprove = async (id: string, billNumber: string) => {
+    if (!window.confirm(`តើអ្នកពិតជាចង់អនុម័តការបញ្ចូលប្រាក់វិក្កយបត្រ ${billNumber} នេះមែនទេ? (Confirm / Approve deposit?)`)) {
       return;
     }
 
     setProcessingBill(billNumber);
     try {
-      const res = await fetch(apiUrl('/api/admin/payments/approve'), {
+      // Call primary endpoint: POST /api/admin/deposits/:id/approve
+      let res = await fetch(apiUrl(`/api/admin/deposits/${id}/approve`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -111,13 +121,25 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
         body: JSON.stringify({ bill_number: billNumber }),
       });
 
+      if (!res.ok && res.status === 404) {
+        // Fallback to alias if needed
+        res = await fetch(apiUrl('/api/admin/payments/approve'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ bill_number: billNumber }),
+        });
+      }
+
       const data = await res.json();
       if (res.ok) {
         playSuccessSound();
 
         // Instantly remove row from queue and update badge
         setDeposits((prev) => {
-          const next = prev.filter((d) => d.billNumber !== billNumber);
+          const next = prev.filter((d) => d.id !== id && d.billNumber !== billNumber);
           onPendingCountChange?.(next.length);
           return next;
         });
@@ -308,10 +330,10 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 uppercase text-[11px] tracking-wider">
                 <th className="py-3.5 px-4 font-semibold">User Email</th>
-                <th className="py-3.5 px-4 font-semibold">Bill Number</th>
-                <th className="py-3.5 px-4 font-semibold">Amount & Currency</th>
+                <th className="py-3.5 px-4 font-semibold">Amount</th>
+                <th className="py-3.5 px-4 font-semibold">Method (KHQR/Bank)</th>
                 <th className="py-3.5 px-4 font-semibold">Slip Preview</th>
-                <th className="py-3.5 px-4 font-semibold">Submission Time</th>
+                <th className="py-3.5 px-4 font-semibold">Submission Date</th>
                 <th className="py-3.5 px-4 font-semibold text-right">Actions</th>
               </tr>
             </thead>
@@ -352,46 +374,16 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
                           <span className="text-slate-900 dark:text-white font-semibold block text-xs">
                             {item.user?.email || 'Unknown User'}
                           </span>
-                          {item.user?.telegramUsername ? (
-                            <span className="text-[10px] text-cyan-600 dark:text-cyan-400 block">
-                              @{item.user.telegramUsername}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
-                              Balance: ${item.user?.balance?.toFixed(2) || '0.00'}
-                            </span>
-                          )}
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-mono">
+                            Bill #{item.billNumber}
+                          </span>
                         </div>
                       </div>
                     </td>
 
-                    {/* 2. Bill Number */}
+                    {/* 2. Amount */}
                     <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-slate-900 dark:text-slate-100 font-bold font-mono tracking-tight">
-                          {item.billNumber}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyBill(item.billNumber)}
-                          title="Copy bill number"
-                          className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-cyan-600 dark:hover:text-cyan-300 transition-colors"
-                        >
-                          {copiedBill === item.billNumber ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-500" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      </div>
-                      <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[10px] text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono">
-                        {item.paymentMethod || 'KHQR'}
-                      </span>
-                    </td>
-
-                    {/* 3. Amount & Currency */}
-                    <td className="py-3.5 px-4">
-                      <span className="text-emerald-600 dark:text-emerald-400 font-black text-sm block">
+                      <span className="text-emerald-600 dark:text-emerald-400 font-black text-sm block font-mono">
                         +{item.currency === 'USD' ? `$${item.amount.toFixed(2)} USD` : `${item.amount.toLocaleString()} ៛ KHR`}
                       </span>
                       {item.currency === 'KHR' && (
@@ -399,6 +391,30 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
                           ≈ ${(item.amount / 4100).toFixed(2)} USD
                         </span>
                       )}
+                    </td>
+
+                    {/* 3. Method (KHQR/Bank) */}
+                    <td className="py-3.5 px-4">
+                      <div className="flex flex-col gap-1 items-start">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20 font-mono">
+                          {item.paymentMethod || 'KHQR / Bank'}
+                        </span>
+                        <div className="flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                          <span>{item.billNumber}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyBill(item.billNumber)}
+                            title="Copy bill number"
+                            className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-cyan-600 dark:hover:text-cyan-300 transition-colors"
+                          >
+                            {copiedBill === item.billNumber ? (
+                              <Check className="w-3 h-3 text-emerald-500" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
                     </td>
 
                     {/* 4. Slip Preview */}
@@ -410,7 +426,7 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
                             setPreviewImage(item.slipUrl || null);
                             setPreviewBill(item.billNumber);
                           }}
-                          className="group relative w-12 h-12 rounded-xl overflow-hidden border border-cyan-500/30 hover:border-cyan-500 transition-all flex items-center justify-center bg-slate-100 dark:bg-black/60 shadow-xs hover:shadow-cyan-500/20"
+                          className="group relative w-12 h-12 rounded-xl overflow-hidden border border-cyan-500/30 hover:border-cyan-500 transition-all flex items-center justify-center bg-slate-100 dark:bg-black/60 shadow-xs hover:shadow-cyan-500/20 cursor-pointer"
                           title="Click to preview full-size slip"
                         >
                           <img
@@ -430,13 +446,13 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
                       )}
                     </td>
 
-                    {/* 5. Submission Time */}
+                    {/* 5. Submission Date */}
                     <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 text-[11px]">
                       <div className="flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
-                        <span>{formatCambodiaTime(item.createdAt)}</span>
+                        <span className="font-medium">{formatCambodiaTime(item.createdAt)}</span>
                       </div>
-                      <span className="block text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
+                      <span className="block text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 font-sans">
                         Cambodia Time (UTC+7)
                       </span>
                     </td>
@@ -444,15 +460,16 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
                     {/* 6. Actions */}
                     <td className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end gap-2">
-                        {/* [ ✅ Approve ] */}
+                        {/* [ Prominent Green Confirm / Approve Button ] */}
                         <button
                           type="button"
-                          onClick={() => handleApprove(item.billNumber)}
+                          onClick={() => handleApprove(item.id, item.billNumber)}
                           disabled={processingBill === item.billNumber}
-                          className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all active:scale-95 disabled:opacity-50"
+                          className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                          title="Confirm and Approve Deposit"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>{processingBill === item.billNumber ? 'Approving...' : 'Approve'}</span>
+                          <span>{processingBill === item.billNumber ? 'Approving...' : 'Confirm / Approve'}</span>
                         </button>
 
                         {/* [ ❌ Reject ] */}
@@ -463,7 +480,7 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
                             setRejectReason('មិនឃើញមានការផ្ទេរប្រាក់ក្នុងគណនី (Payment not found in bank)');
                           }}
                           disabled={processingBill === item.billNumber}
-                          className="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-bold text-xs flex items-center gap-1.5 transition-all active:scale-95 disabled:opacity-50"
+                          className="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-bold text-xs flex items-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
                         >
                           <XCircle className="w-3.5 h-3.5" />
                           <span>Reject</span>

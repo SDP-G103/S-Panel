@@ -134,9 +134,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 );
               })}
 
-              {currentUser?.role === 'admin' && (
+              {currentUser?.role?.toUpperCase() === 'ADMIN' && (
                 <button
-                  onClick={() => handleNavClick('admin')}
+                  onClick={() => {
+                    window.history.pushState(null, '', '/admin');
+                    handleNavClick('admin');
+                  }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
                     activeTab === 'admin'
                       ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm font-bold'
@@ -220,6 +223,23 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 {/* User email & logout */}
                 <div className="flex items-center gap-2 border-l border-slate-200 dark:border-slate-800 pl-2.5">
+                  {currentUser.role?.toUpperCase() === 'ADMIN' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.history.pushState(null, '', '/admin');
+                        handleNavClick('admin');
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer border ${
+                        activeTab === 'admin'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-emerald-500/20'
+                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 dark:text-emerald-300 dark:border-emerald-800/60'
+                      }`}
+                      title="Admin Panel & Approvals"
+                    >
+                      <span>🛡️ Admin Panel &amp; Approvals</span>
+                    </button>
+                  )}
                   <div className="flex flex-col text-right">
                     <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[120px]">
                       {currentUser.email}
@@ -446,17 +466,22 @@ export const Navbar: React.FC<NavbarProps> = ({
                   );
                 })}
 
-                {currentUser?.role === 'admin' && (
+                {currentUser?.role?.toUpperCase() === 'ADMIN' && (
                   <button
-                    onClick={() => handleNavClick('admin')}
-                    className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-2.5 cursor-pointer ${
+                    onClick={() => {
+                      window.history.pushState(null, '', '/admin');
+                      handleNavClick('admin');
+                    }}
+                    className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-between cursor-pointer border ${
                       activeTab === 'admin'
-                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm font-bold'
-                        : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 dark:text-emerald-300 dark:border-emerald-800/60'
                     }`}
                   >
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Admin Backoffice</span>
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>🛡️ Admin Panel &amp; Approvals</span>
+                    </div>
                   </button>
                 )}
               </div>

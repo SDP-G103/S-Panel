@@ -15,17 +15,24 @@ import {
   MessageSquare,
   Scale,
   Receipt,
+  ListOrdered,
+  Search,
+  Check,
 } from 'lucide-react';
-import { AdminStats, Provider, Service, SystemLog, User, ReportingCase } from '../types';
+import { AdminStats, Provider, Service, SystemLog, User, ReportingCase, Order } from '../types';
 import { AdminDeposits } from './AdminDeposits';
 import { apiUrl } from '../services/api';
 
 export const AdminDashboard: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'deposits' | 'pending_deposits' | 'providers' | 'users' | 'services' | 'fb-cases' | 'logs'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'orders' | 'deposits' | 'pending_deposits' | 'providers' | 'users' | 'services' | 'fb-cases' | 'logs'>('overview');
   const [pendingDepositsCount, setPendingDepositsCount] = useState<number>(0);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [users, setUsers] = useState<User[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [orderSearchQuery, setOrderSearchQuery] = useState<string>('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+  const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null);
   const [services, setServices] = useState<Service[]>([]);
   const [logs, setLogs] = useState<SystemLog[]>([]);
   const [fbCases, setFbCases] = useState<ReportingCase[]>([]);
@@ -102,16 +109,54 @@ export const AdminDashboard: React.FC = () => {
       }
 
       // Load Pending Deposits Count
-      const pendingRes = await fetch(apiUrl('/api/admin/payments/pending'), { headers });
+      const pendingRes = await fetch(apiUrl('/api/admin/deposits?status=pending'), { headers });
       if (pendingRes.ok) {
         const p = await pendingRes.json();
         const list = p.pending_deposits || p.deposits || [];
         setPendingDepositsCount(list.length);
+      } else {
+        const fallbackRes = await fetch(apiUrl('/api/admin/payments/pending'), { headers });
+        if (fallbackRes.ok) {
+          const p = await fallbackRes.json();
+          const list = p.pending_deposits || p.deposits || [];
+          setPendingDepositsCount(list.length);
+        }
+      }
+
+      // Load Orders for Overview
+      const ordersRes = await fetch(apiUrl('/api/admin/orders'), { headers });
+      if (ordersRes.ok) {
+        const o = await ordersRes.json();
+        setOrders(o.orders || []);
       }
     } catch (err: any) {
       console.error('Failed to load admin data:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleUpdateRole = async (userId: string, newRole: string) => {
+    setUpdatingRoleId(userId);
+    try {
+      const res = await fetch(apiUrl(`/api/admin/users/${userId}/role`), {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ role: newRole }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update user role');
+      setActionNotice(`User role updated to ${newRole.toUpperCase()} successfully.`);
+      setUsers((prev) =>
+        prev.map((u) => (u.id === userId ? { ...u, role: newRole as any } : u))
+      );
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setUpdatingRoleId(null);
     }
   };
 
@@ -258,6 +303,207 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
+  const formatTime = (isoString: string) => {
+    try {
+      return new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Phnom_Penh',
+        month: 'short',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(new Date(isoString));
+    } catch {
+      return isoString;
+    }
+  };
+
+  const renderOrderStatusBadge = (status: string) => {
+    const s = status ? status.toLowerCase() : '';
+    if (s === 'pending') {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase font-mono bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 inline-flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+          Pending
+        </span>
+      );
+    }
+    if (s === 'in_progress' || s === 'processing') {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase font-mono bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 inline-flex items-center gap-1.5">
+          <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+          Processing
+        </span>
+      );
+    }
+    if (s === 'completed') {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase font-mono bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 inline-flex items-center gap-1.5">
+          <CheckCircle2 className="w-2.5 h-2.5" />
+          Completed
+        </span>
+      );
+    }
+    if (s === 'partial') {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase font-mono bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30">
+          Partial
+        </span>
+      );
+    }
+    return (
+      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase font-mono bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+        {status || 'Canceled'}
+      </span>
+    );
+  };
+
+  const renderOrdersTable = (limit?: number) => {
+    const filteredOrders = orders.filter((o) => {
+      const q = orderSearchQuery.toLowerCase();
+      const matchSearch =
+        o.id.toLowerCase().includes(q) ||
+        (o.link && o.link.toLowerCase().includes(q)) ||
+        (o.service?.name && o.service.name.toLowerCase().includes(q)) ||
+        ((o as any).user?.email && (o as any).user.email.toLowerCase().includes(q));
+
+      const matchStatus =
+        orderStatusFilter === 'all'
+          ? true
+          : orderStatusFilter === 'processing'
+          ? o.status === 'In_Progress' || (o.status as any) === 'Processing'
+          : o.status.toLowerCase() === orderStatusFilter.toLowerCase();
+
+      return matchSearch && matchStatus;
+    });
+
+    const displayOrders = limit ? filteredOrders.slice(0, limit) : filteredOrders;
+
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-600 dark:text-cyan-400">
+              <ListOrdered className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase font-mono">
+                Recent Orders Overview
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Live order dispatching status, quantity, and customer charges
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Status Filter Buttons */}
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-0.5 text-[11px] font-mono">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'Pending', label: 'Pending' },
+                { id: 'processing', label: 'Processing' },
+                { id: 'Completed', label: 'Completed' },
+                { id: 'Canceled', label: 'Canceled' },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setOrderStatusFilter(st.id)}
+                  className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                    orderStatusFilter === st.id
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-bold shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Search Input */}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={orderSearchQuery}
+                onChange={(e) => setOrderSearchQuery(e.target.value)}
+                placeholder="Search orders, email, link..."
+                className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-cyan-500 font-mono w-48 sm:w-56"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Orders Table */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs font-mono">
+              <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 font-mono uppercase border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="py-3 px-4">Order ID</th>
+                  <th className="py-3 px-4">User</th>
+                  <th className="py-3 px-4">Service</th>
+                  <th className="py-3 px-4">Target Link</th>
+                  <th className="py-3 px-4">Quantity</th>
+                  <th className="py-3 px-4">Charge</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Created Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-300">
+                {displayOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-slate-400 font-sans text-xs">
+                      No matching orders found.
+                    </td>
+                  </tr>
+                ) : (
+                  displayOrders.map((o, idx) => (
+                    <tr
+                      key={o.id}
+                      className={`${
+                        idx % 2 === 0 ? 'bg-white dark:bg-slate-900/50' : 'bg-slate-50/70 dark:bg-slate-800/30'
+                      } hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors`}
+                    >
+                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-slate-100">
+                        #{o.id.slice(0, 8)}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
+                        {(o as any).user?.email || 'N/A'}
+                      </td>
+                      <td className="py-3 px-4 font-sans font-medium text-slate-800 dark:text-slate-200 max-w-[200px] truncate" title={o.service?.name}>
+                        {o.service?.name || 'Service #' + o.serviceId}
+                      </td>
+                      <td className="py-3 px-4 max-w-[160px] truncate font-mono text-cyan-600 dark:text-cyan-400">
+                        <a href={o.link} target="_blank" rel="noreferrer" className="hover:underline flex items-center gap-1">
+                          <span className="truncate">{o.link}</span>
+                          <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                        </a>
+                      </td>
+                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
+                        {o.quantity.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4 font-bold text-emerald-600 dark:text-emerald-400">
+                        ${o.charge.toFixed(3)}
+                      </td>
+                      <td className="py-3 px-4">
+                        {renderOrderStatusBadge(o.status)}
+                      </td>
+                      <td className="py-3 px-4 text-right text-slate-500 dark:text-slate-400 text-[11px] whitespace-nowrap">
+                        {formatTime(o.createdAt)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
       {/* Header Title & Actions */}
@@ -370,7 +616,22 @@ export const AdminDashboard: React.FC = () => {
               : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60'
           }`}
         >
-          Overview &amp; Orders
+          Overview &amp; KPIs
+        </button>
+
+        <button
+          onClick={() => setActiveTab('orders')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 transition-all cursor-pointer ${
+            activeTab === 'orders'
+              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-semibold shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60'
+          }`}
+        >
+          <ListOrdered className="w-3.5 h-3.5" />
+          <span>Orders Overview</span>
+          <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-mono">
+            {orders.length}
+          </span>
         </button>
 
         <button
@@ -492,6 +753,18 @@ export const AdminDashboard: React.FC = () => {
               </span>
             </div>
           </div>
+
+          {/* Embedded Orders Overview Table */}
+          <div className="pt-2">
+            {renderOrdersTable(15)}
+          </div>
+        </div>
+      )}
+
+      {/* Tab: Dedicated Orders Overview */}
+      {activeTab === 'orders' && (
+        <div className="space-y-6">
+          {renderOrdersTable()}
         </div>
       )}
 
@@ -814,10 +1087,10 @@ export const AdminDashboard: React.FC = () => {
               <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 font-mono uppercase border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="py-3 px-4">User Email</th>
-                  <th className="py-3 px-4">Role</th>
+                  <th className="py-3 px-4">Role &amp; Permissions</th>
                   <th className="py-3 px-4">Balance</th>
                   <th className="py-3 px-4">API Key</th>
-                  <th className="py-3 px-4 text-right">Manual Adjustment</th>
+                  <th className="py-3 px-4 text-right">Balance Adjustment</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-300">
@@ -828,31 +1101,48 @@ export const AdminDashboard: React.FC = () => {
                       idx % 2 === 0 ? 'bg-white dark:bg-slate-900/50' : 'bg-slate-50/70 dark:bg-slate-800/30'
                     } hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors`}
                   >
-                    <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100">{u.email}</td>
-                    <td className="py-3 px-4 uppercase font-mono text-[10px]">
-                      <span className={`px-2 py-0.5 rounded-full ${
-                        u.role === 'admin'
-                          ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 font-bold'
-                          : 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border border-cyan-500/20'
-                      }`}>
-                        {u.role}
-                      </span>
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-slate-900 dark:text-slate-100">{u.email}</div>
+                      <div className="text-[10px] text-slate-500 font-mono">ID: {u.id.slice(0, 8)}...</div>
                     </td>
-                    <td className="py-3 px-4 font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                      ${u.balance.toFixed(4)}
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-2">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase font-mono ${
+                          u.role?.toUpperCase() === 'ADMIN'
+                            ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30'
+                            : 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20'
+                        }`}>
+                          {u.role?.toUpperCase() === 'ADMIN' ? '🛡️ ADMIN' : 'USER'}
+                        </span>
+                        <select
+                          disabled={updatingRoleId === u.id}
+                          value={u.role?.toLowerCase() || 'user'}
+                          onChange={(e) => handleUpdateRole(u.id, e.target.value)}
+                          className="px-2 py-1 rounded-lg text-[10px] font-mono bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 cursor-pointer focus:outline-none transition-colors"
+                          title="Change user role"
+                        >
+                          <option value="user">Set USER</option>
+                          <option value="admin">Set ADMIN</option>
+                        </select>
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm">
+                      ${u.balance.toFixed(2)}
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-500 dark:text-slate-400">
-                      {u.apiKey.slice(0, 10)}...
+                      {u.apiKey ? `${u.apiKey.slice(0, 10)}...` : 'N/A'}
                     </td>
                     <td className="py-3 px-4 text-right">
                       <button
                         onClick={() => {
                           setAdjustUserId(u.id);
                           setAdjustAmount(0);
+                          setAdjustReason('');
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs transition-colors cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5"
                       >
-                        Adjust Balance
+                        <DollarSign className="w-3.5 h-3.5" />
+                        <span>Adjust Balance</span>
                       </button>
                     </td>
                   </tr>

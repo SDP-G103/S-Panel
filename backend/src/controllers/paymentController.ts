@@ -317,17 +317,23 @@ export const submitPaymentSlip = async (req: AuthenticatedRequest, res: Response
 export const approveDepositPayment = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const adminId = req.user!.id;
-    const { bill_number, billNumber, note } = req.body;
-    const targetBill = bill_number || billNumber;
+    const { bill_number, billNumber, note } = req.body || {};
+    const idParam = req.params?.id;
+    const targetBill = idParam || bill_number || billNumber;
 
     if (!targetBill) {
-      res.status(400).json({ error: 'Missing bill_number parameter' });
+      res.status(400).json({ error: 'Missing bill_number or deposit ID parameter' });
       return;
     }
 
     const result = await prisma.$transaction(async (tx) => {
       const transaction = await tx.transaction.findFirst({
-        where: { billNumber: String(targetBill) },
+        where: {
+          OR: [
+            { id: String(targetBill) },
+            { billNumber: String(targetBill) },
+          ],
+        },
         include: { user: true },
       });
 
@@ -393,16 +399,22 @@ export const approveDepositPayment = async (req: AuthenticatedRequest, res: Resp
 export const rejectDepositPayment = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const adminId = req.user!.id;
-    const { bill_number, billNumber, reason } = req.body;
-    const targetBill = bill_number || billNumber;
+    const { bill_number, billNumber, reason } = req.body || {};
+    const idParam = req.params?.id;
+    const targetBill = idParam || bill_number || billNumber;
 
     if (!targetBill) {
-      res.status(400).json({ error: 'Missing bill_number parameter' });
+      res.status(400).json({ error: 'Missing bill_number or transaction ID parameter' });
       return;
     }
 
     const transaction = await prisma.transaction.findFirst({
-      where: { billNumber: String(targetBill) },
+      where: {
+        OR: [
+          { id: String(targetBill) },
+          { billNumber: String(targetBill) },
+        ],
+      },
     });
 
     if (!transaction) {
@@ -424,7 +436,7 @@ export const rejectDepositPayment = async (req: AuthenticatedRequest, res: Respo
     });
 
     await logSystemAction(req, 'ADMIN_PAYMENT_REJECTED', adminId, {
-      billNumber: targetBill,
+      billNumber: transaction.billNumber,
       reason,
     });
 
@@ -440,23 +452,27 @@ export const rejectDepositPayment = async (req: AuthenticatedRequest, res: Respo
 };
 
 /**
- * GET /api/admin/payments/pending
- * Returns all pending deposits for admin approval queue
+ * GET /api/admin/payments/pending or GET /api/admin/deposits
+ * Returns pending deposits or all transactions for admin approval queue
  */
 export const getPendingDeposits = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const showAll = req.query.all === 'true';
-    const whereClause: any = showAll
-      ? {
-          OR: [
-            { status: 'pending' },
-            { slipUrl: { not: null }, status: { in: ['pending', 'expired'] } },
-          ],
-        }
-      : {
-          status: 'pending',
-          slipUrl: { not: null },
-        };
+    const statusParam = req.query.status as string | undefined;
+    const showAll = req.query.all === 'true' || statusParam === 'all';
+    
+    let whereClause: any;
+    if (statusParam && statusParam !== 'all') {
+      whereClause = { status: statusParam };
+    } else if (showAll) {
+      whereClause = {};
+    } else {
+      whereClause = {
+        OR: [
+          { status: 'pending' },
+          { slipUrl: { not: null }, status: { in: ['pending', 'expired'] } },
+        ],
+      };
+    }
 
     const deposits = await prisma.transaction.findMany({
       where: whereClause,

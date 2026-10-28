@@ -43,6 +43,19 @@ export function App() {
   };
 
   useEffect(() => {
+    // Check URL path on mount and on history navigation
+    const checkLocation = () => {
+      const path = window.location.pathname;
+      if (path === '/admin' || path === '/admin/') {
+        setActiveTab('admin');
+      }
+    };
+    checkLocation();
+    window.addEventListener('popstate', checkLocation);
+    return () => window.removeEventListener('popstate', checkLocation);
+  }, []);
+
+  useEffect(() => {
     // Check existing valid JWT token
     const token = localStorage.getItem('token');
     if (token) {
@@ -50,6 +63,19 @@ export function App() {
     }
     fetchServices();
   }, []);
+
+  const handleTabChange = (tab: string) => {
+    setActiveTab(tab);
+    if (tab === 'admin') {
+      if (window.location.pathname !== '/admin') {
+        window.history.pushState(null, '', '/admin');
+      }
+    } else {
+      if (window.location.pathname === '/admin') {
+        window.history.pushState(null, '', '/');
+      }
+    }
+  };
 
   const handleToggleCurrency = (newCur: 'USD' | 'KHR') => {
     setCurrency(newCur);
@@ -160,7 +186,7 @@ export function App() {
       <Navbar
         currentUser={currentUser}
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={handleTabChange}
         onOpenDeposit={() => {
           if (!currentUser) {
             setIsAuthOpen(true);
@@ -187,7 +213,7 @@ export function App() {
             onOrderSuccess={() => {
               fetchCurrentUser();
               fetchOrders();
-              setActiveTab('orders');
+              handleTabChange('orders');
             }}
             onOpenDeposit={() => setIsDepositOpen(true)}
             onOpenAuth={() => setIsAuthOpen(true)}
@@ -206,7 +232,7 @@ export function App() {
           <div className="max-w-4xl mx-auto py-8 px-4 sm:px-6">
             <DepositModal
               isOpen={true}
-              onClose={() => setActiveTab('new-order')}
+              onClose={() => handleTabChange('new-order')}
               onDepositSuccess={() => {
                 fetchCurrentUser();
                 fetchOrders();
@@ -232,7 +258,43 @@ export function App() {
           <ApiDocs currentUser={currentUser} onRefreshUser={fetchCurrentUser} />
         )}
 
-        {activeTab === 'admin' && currentUser?.role === 'admin' && <AdminDashboard />}
+        {activeTab === 'admin' && (
+          currentUser?.role?.toUpperCase() === 'ADMIN' ? (
+            <AdminDashboard />
+          ) : (
+            <div className="max-w-xl mx-auto py-16 px-4 text-center">
+              <div className="p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-4">
+                <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-500 flex items-center justify-center mx-auto text-2xl">
+                  🛡️
+                </div>
+                <h2 className="text-xl font-black text-slate-900 dark:text-white">
+                  {currentUser ? 'Admin Access Required' : 'Administrator Sign In Required'}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+                  {currentUser
+                    ? 'This section is restricted to administrative staff only. Your account does not have administrator privileges.'
+                    : 'Please sign in with your administrator credentials to access the Backoffice & Approvals dashboard.'}
+                </p>
+                <div className="pt-2 flex justify-center gap-3">
+                  <button
+                    onClick={() => handleTabChange('new-order')}
+                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold transition-all cursor-pointer"
+                  >
+                    Return to Store
+                  </button>
+                  {!currentUser && (
+                    <button
+                      onClick={() => setIsAuthOpen(true)}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-md cursor-pointer"
+                    >
+                      Sign In
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )
+        )}
       </main>
 
       {/* Footer */}
