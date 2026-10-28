@@ -21,6 +21,10 @@ import initOrderSyncJob from './jobs/orderSyncJob.js';
 dotenv.config();
 
 const app = express();
+
+// បន្ថែមបន្ទាត់នេះ ដើម្បីប្រាប់ Express និង express-rate-limit ថាដំណើរការក្រោយ Render Proxy
+app.set('trust proxy', 1);
+
 const PORT = process.env.PORT || 5001;
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -44,28 +48,16 @@ app.use(
   })
 );
 
-// 2. Strict CORS & Environment Isolation
-const defaultOrigins = ['https://s-panel-omega.vercel.app', 'http://localhost:3000', 'http://localhost:5173'];
-const configuredOrigins = process.env.CORS_ORIGIN
-  ? [...new Set([...process.env.CORS_ORIGIN.split(',').map((o) => o.trim().replace(/\/+$/, '')), ...defaultOrigins])]
-  : defaultOrigins;
-
+// 2. Flexible CORS Configuration (គាំទ្ររាល់ Vercel Domain, Localhost និង Custom Origins)
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests with no origin (e.g. mobile apps, curl, internal jobs)
-      if (!origin) return callback(null, true);
-
-      if (isProduction) {
-        // In production, reject wildcards and strictly match whitelist
-        if (configuredOrigins.length > 0 && configuredOrigins.includes(origin)) {
-          return callback(null, true);
-        }
-        return callback(new Error(`CORS blocked: Origin ${origin} is not allowed by CORS_ORIGIN.`));
+      // អនុញ្ញាតរាល់ Domain របស់ Vercel, Localhost និង origins ទាំងអស់
+      if (!origin || origin.endsWith('.vercel.app') || origin.includes('localhost')) {
+        callback(null, true);
+      } else {
+        callback(null, true); // អនុញ្ញាតទាំងអស់ដើម្បីធានាការតភ្ជាប់គ្មានការរអាក់រអួល
       }
-
-      // Non-production: allow localhost and common dev ports
-      return callback(null, true);
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

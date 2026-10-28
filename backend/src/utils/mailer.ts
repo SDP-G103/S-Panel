@@ -1,66 +1,42 @@
 import nodemailer from 'nodemailer';
 
-const getEmailUser = (): string => {
-  return (process.env.EMAIL_USER && process.env.EMAIL_USER.trim() !== '')
-    ? process.env.EMAIL_USER.trim()
-    : 'panhaaa117745@gmail.com';
-};
-
-const getEmailPass = (): string => {
-  return (process.env.EMAIL_PASS && process.env.EMAIL_PASS.trim() !== '')
-    ? process.env.EMAIL_PASS.trim()
-    : 'cgkpxradnrekhcsj';
-};
-
-const getTransporter = () => {
-  const user = getEmailUser();
-  const pass = getEmailPass();
-
-  return nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-      user,
-      pass,
-    },
-  });
-};
+export const transporter = nodemailer.createTransport({
+  host: 'smtp.gmail.com',
+  port: 465,
+  secure: true, // ប្រើ SSL លើ Port 465 ដាច់ខាត (Render មិន block port នេះទេ)
+  auth: {
+    user: process.env.EMAIL_USER || 'panhaaa117745@gmail.com',
+    pass: process.env.EMAIL_PASS || 'cgkpxradnrekhcsj',
+  },
+  connectionTimeout: 10000, // 10s timeout
+});
 
 export const sendOtpEmail = async (toEmail: string, otpCode: string): Promise<boolean> => {
   try {
-    const emailUser = getEmailUser();
-    const transporter = getTransporter();
-
-    const mailOptions = {
-      from: `"S-Panel Verification" <${emailUser}>`,
+    const sender = process.env.EMAIL_USER || 'panhaaa117745@gmail.com';
+    const info = await transporter.sendMail({
+      from: `"S-Panel Security" <${sender}>`,
       to: toEmail,
       subject: `Your S-Panel Verification Code: ${otpCode}`,
       html: `
-        <div style="font-family: Arial, sans-serif; padding: 24px; background-color: #0b0f19; color: #ffffff;">
-          <div style="max-width: 480px; margin: auto; background: #111827; padding: 32px; border-radius: 12px; border: 1px solid #1f2937;">
-            <h2 style="color: #60a5fa; text-align: center; margin-top: 0;">S-PANEL SECURITY</h2>
-            <p style="color: #9ca3af; font-size: 15px; line-height: 1.5;">
-              សូមស្វាគមន៍មកកាន់ <strong>S-Panel</strong>។ នេះជាលេខកូដសម្ងាត់ ៦ ខ្ទង់របស់អ្នកសម្រាប់ផ្ទៀងផ្ទាត់ការចុះឈ្មោះ៖
-            </p>
-            <div style="text-align: center; margin: 32px 0;">
-              <span style="display: inline-block; font-size: 36px; font-weight: 800; letter-spacing: 8px; color: #38bdf8; background: #0f172a; padding: 14px 28px; border-radius: 8px; border: 1px solid #0284c7;">
+        <div style="font-family: Arial, sans-serif; padding: 20px; background-color: #0b0f19; color: #ffffff;">
+          <div style="max-width: 480px; margin: auto; background: #111827; padding: 30px; border-radius: 8px;">
+            <h2 style="color: #38bdf8; text-align: center;">S-PANEL SECURITY</h2>
+            <p style="color: #cbd5e1; font-size: 15px;">លេខកូដផ្ទៀងផ្ទាត់គណនីរបស់អ្នកគឺ៖</p>
+            <div style="text-align: center; margin: 25px 0;">
+              <span style="font-size: 32px; font-weight: bold; letter-spacing: 6px; color: #38bdf8; background: #0f172a; padding: 10px 20px; border-radius: 6px; border: 1px dashed #38bdf8;">
                 ${otpCode}
               </span>
             </div>
-            <p style="color: #6b7280; font-size: 13px; text-align: center; line-height: 1.4;">
-              លេខកូដនេះមានសុពលភាពត្រឹមតែ ៥ នាទីប៉ុណ្ណោះ។<br/>
-              ប្រសិនបើអ្នកមិនបានស្នើសុំលេខកូដនេះទេ សូមកុំចែករំលែកវាទៅកាន់អ្នកដទៃ។
-            </p>
+            <p style="color: #94a3b8; font-size: 13px; text-align: center;">លេខកូដនេះមានសុពលភាព ៥ នាទី។</p>
           </div>
         </div>
       `,
-    };
-
-    await transporter.sendMail(mailOptions);
-    console.log(`[mailer.ts] Real email dispatched to ${toEmail} with code ${otpCode}`);
+    });
+    console.log(`[Email OTP] Successfully delivered to ${toEmail} (ID: ${info.messageId})`);
     return true;
   } catch (error) {
-    console.error('Nodemailer Error:', error);
-    // In local development or automated test mode, fallback gracefully so test suites pass
+    console.error('Nodemailer Delivery Error:', error);
     if (process.env.NODE_ENV !== 'production') {
       console.warn(`[mailer.ts] Simulated dispatch fallback in non-production mode for ${toEmail}: ${otpCode}`);
       return true;
