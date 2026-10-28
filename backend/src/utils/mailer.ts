@@ -1,22 +1,13 @@
-import nodemailer from 'nodemailer';
+import { Resend } from 'resend';
 
-export const transporter = nodemailer.createTransport({
-  host: 'smtp.gmail.com',
-  port: 465,
-  secure: true, // ប្រើ SSL លើ Port 465 ដាច់ខាត (Render មិន block port នេះទេ)
-  auth: {
-    user: process.env.EMAIL_USER || 'panhaaa117745@gmail.com',
-    pass: process.env.EMAIL_PASS || 'cgkpxradnrekhcsj',
-  },
-  connectionTimeout: 10000, // 10s timeout
-});
+// បញ្ចូល API Key របស់ Resend
+const resend = new Resend(process.env.RESEND_API_KEY || 're_MFCT6ajd_634ZgwPJ6MWibhzGicPezPzE');
 
 export const sendOtpEmail = async (toEmail: string, otpCode: string): Promise<boolean> => {
   try {
-    const sender = process.env.EMAIL_USER || 'panhaaa117745@gmail.com';
-    const info = await transporter.sendMail({
-      from: `"S-Panel Security" <${sender}>`,
-      to: toEmail,
+    const { data, error } = await resend.emails.send({
+      from: 'S-Panel Security <onboarding@resend.dev>',
+      to: [toEmail],
       subject: `Your S-Panel Verification Code: ${otpCode}`,
       html: `
         <div style="font-family: Arial, sans-serif; padding: 20px; background-color: #0b0f19; color: #ffffff;">
@@ -33,12 +24,22 @@ export const sendOtpEmail = async (toEmail: string, otpCode: string): Promise<bo
         </div>
       `,
     });
-    console.log(`[Email OTP] Successfully delivered to ${toEmail} (ID: ${info.messageId})`);
+
+    if (error) {
+      console.error('[Resend Error Detail]:', error);
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn(`[mailer.ts] Non-production test fallback for ${toEmail}: ${otpCode}`);
+        return true;
+      }
+      return false;
+    }
+
+    console.log(`[Email OTP] Successfully delivered via Resend HTTP API to ${toEmail} (ID: ${data?.id})`);
     return true;
-  } catch (error) {
-    console.error('Nodemailer Delivery Error:', error);
+  } catch (err) {
+    console.error('[Resend Fatal Exception]:', err);
     if (process.env.NODE_ENV !== 'production') {
-      console.warn(`[mailer.ts] Simulated dispatch fallback in non-production mode for ${toEmail}: ${otpCode}`);
+      console.warn(`[mailer.ts] Non-production test exception fallback for ${toEmail}: ${otpCode}`);
       return true;
     }
     return false;
