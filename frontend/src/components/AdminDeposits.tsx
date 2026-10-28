@@ -15,6 +15,7 @@ import {
   Filter,
 } from 'lucide-react';
 import { Transaction } from '../types';
+import { apiUrl } from '../services/api';
 
 interface AdminDepositsProps {
   onPendingCountChange?: (count: number) => void;
@@ -68,7 +69,7 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
   const fetchPendingDeposits = async (showAll = viewFilter === 'all') => {
     setLoading(true);
     try {
-      const url = showAll ? '/api/admin/payments/pending?all=true' : '/api/admin/payments/pending';
+      const url = apiUrl(showAll ? '/api/admin/payments/pending?all=true' : '/api/admin/payments/pending');
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -101,7 +102,7 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
 
     setProcessingBill(billNumber);
     try {
-      const res = await fetch('/api/admin/payments/approve', {
+      const res = await fetch(apiUrl('/api/admin/payments/approve'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -141,7 +142,7 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
     setProcessingBill(rejectBill);
 
     try {
-      const res = await fetch('/api/admin/payments/reject', {
+      const res = await fetch(apiUrl('/api/admin/payments/reject'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

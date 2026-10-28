@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { AdminStats, Provider, Service, SystemLog, User, ReportingCase } from '../types';
 import { AdminDeposits } from './AdminDeposits';
+import { apiUrl } from '../services/api';
 
 export const AdminDashboard: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'overview' | 'deposits' | 'pending_deposits' | 'providers' | 'users' | 'services' | 'fb-cases' | 'logs'>('overview');
@@ -62,46 +63,46 @@ export const AdminDashboard: React.FC = () => {
       const headers = { Authorization: `Bearer ${token}` };
 
       // Load Stats
-      const statsRes = await fetch('/api/admin/stats', { headers });
+      const statsRes = await fetch(apiUrl('/api/admin/stats'), { headers });
       if (statsRes.ok) setStats(await statsRes.json());
 
       // Load Providers
-      const provRes = await fetch('/api/admin/providers', { headers });
+      const provRes = await fetch(apiUrl('/api/admin/providers'), { headers });
       if (provRes.ok) {
         const p = await provRes.json();
         setProviders(p.providers || []);
       }
 
       // Load Users
-      const usersRes = await fetch('/api/admin/users', { headers });
+      const usersRes = await fetch(apiUrl('/api/admin/users'), { headers });
       if (usersRes.ok) {
         const u = await usersRes.json();
         setUsers(u.users || []);
       }
 
       // Load Services
-      const servRes = await fetch('/api/services/admin', { headers });
+      const servRes = await fetch(apiUrl('/api/services/admin'), { headers });
       if (servRes.ok) {
         const s = await servRes.json();
         setServices(s.services || []);
       }
 
       // Load FB Reporting Cases
-      const casesRes = await fetch('/api/reporting/admin/cases', { headers });
+      const casesRes = await fetch(apiUrl('/api/reporting/admin/cases'), { headers });
       if (casesRes.ok) {
         const c = await casesRes.json();
         setFbCases(c.cases || []);
       }
 
       // Load Logs
-      const logsRes = await fetch('/api/admin/logs', { headers });
+      const logsRes = await fetch(apiUrl('/api/admin/logs'), { headers });
       if (logsRes.ok) {
         const l = await logsRes.json();
         setLogs(l.logs || []);
       }
 
       // Load Pending Deposits Count
-      const pendingRes = await fetch('/api/admin/payments/pending', { headers });
+      const pendingRes = await fetch(apiUrl('/api/admin/payments/pending'), { headers });
       if (pendingRes.ok) {
         const p = await pendingRes.json();
         const list = p.pending_deposits || p.deposits || [];
@@ -117,7 +118,7 @@ export const AdminDashboard: React.FC = () => {
   const handleSyncOrders = async () => {
     setActionNotice('Running background order sync and refund worker...');
     try {
-      const res = await fetch('/api/admin/sync-orders', {
+      const res = await fetch(apiUrl('/api/admin/sync-orders'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -132,7 +133,7 @@ export const AdminDashboard: React.FC = () => {
   const handleSyncProviderServices = async (providerId: string) => {
     setActionNotice('Connecting to provider API v2 and importing services...');
     try {
-      const res = await fetch(`/api/services/sync/${providerId}`, {
+      const res = await fetch(apiUrl(`/api/services/sync/${providerId}`), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -150,7 +151,7 @@ export const AdminDashboard: React.FC = () => {
     if (!adjustUserId) return;
 
     try {
-      const res = await fetch(`/api/admin/users/${adjustUserId}/balance`, {
+      const res = await fetch(apiUrl(`/api/admin/users/${adjustUserId}/balance`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -178,7 +179,7 @@ export const AdminDashboard: React.FC = () => {
   const handleCreateProvider = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch('/api/admin/providers', {
+      const res = await fetch(apiUrl('/api/admin/providers'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -211,7 +212,7 @@ export const AdminDashboard: React.FC = () => {
 
     try {
       // 1. Submit review
-      const res = await fetch(`/api/reporting/admin/cases/${selectedCaseToReview.id}/review`, {
+      const res = await fetch(apiUrl(`/api/reporting/admin/cases/${selectedCaseToReview.id}/review`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -231,7 +232,7 @@ export const AdminDashboard: React.FC = () => {
 
       // 2. If refund requested
       if (refundCaseFee) {
-        await fetch(`/api/reporting/admin/cases/${selectedCaseToReview.id}/status`, {
+        await fetch(apiUrl(`/api/reporting/admin/cases/${selectedCaseToReview.id}/status`), {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',

@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { Ticket, User } from '../types';
+import { apiUrl } from '../services/api';
 
 interface SupportTicketsProps {
   currentUser: User | null;
@@ -36,7 +37,7 @@ export const SupportTickets: React.FC<SupportTicketsProps> = ({ currentUser }) =
 
   const fetchTickets = async () => {
     try {
-      const res = await fetch('/api/tickets', {
+      const res = await fetch(apiUrl('/api/tickets'), {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -55,7 +56,7 @@ export const SupportTickets: React.FC<SupportTicketsProps> = ({ currentUser }) =
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await fetch('/api/tickets', {
+      const res = await fetch(apiUrl('/api/tickets'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -84,7 +85,7 @@ export const SupportTickets: React.FC<SupportTicketsProps> = ({ currentUser }) =
     if (!selectedTicket || !replyMessage.trim()) return;
 
     try {
-      const res = await fetch(`/api/tickets/${selectedTicket.id}/reply`, {
+      const res = await fetch(apiUrl(`/api/tickets/${selectedTicket.id}/reply`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

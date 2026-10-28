@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Service, User } from '../types';
 import { SERVICES as CONFIG_SERVICES } from '../config/services';
+import { apiUrl } from '../services/api';
 
 interface NewOrderProps {
   services: Service[];
@@ -143,7 +144,7 @@ export const NewOrder: React.FC<NewOrderProps> = ({
 
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch('/api/smm/order', {
+      const res = await fetch(apiUrl('/api/smm/order'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

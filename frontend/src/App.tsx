@@ -9,6 +9,7 @@ import { SupportTickets } from './components/SupportTickets';
 import { ReportingCases } from './components/ReportingCases';
 import { AuthModal } from './components/AuthModal';
 import { User, Service, Order } from './types';
+import { apiUrl } from './services/api';
 
 export function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -63,7 +64,7 @@ export function App() {
         setIsRefreshingBalance(false);
         return;
       }
-      const res = await fetch('/api/user/wallet-balance', {
+      const res = await fetch(apiUrl('/api/user/wallet-balance'), {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -83,7 +84,7 @@ export function App() {
     try {
       const token = localStorage.getItem('token');
       if (!token) return;
-      const res = await fetch('/api/auth/me', {
+      const res = await fetch(apiUrl('/api/auth/me'), {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -101,7 +102,7 @@ export function App() {
 
   const fetchServices = async () => {
     try {
-      const res = await fetch('/api/services');
+      const res = await fetch(apiUrl('/api/services'));
       const data = await res.json();
       if (res.ok) {
         setServices(data.services || []);
@@ -115,7 +116,7 @@ export function App() {
     try {
       const token = localStorage.getItem('token');
       if (!token) return;
-      const res = await fetch('/api/orders', {
+      const res = await fetch(apiUrl('/api/orders'), {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -130,7 +131,7 @@ export function App() {
   const handleCancelOrder = async (id: string) => {
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch(`/api/orders/${id}/cancel`, {
+      const res = await fetch(apiUrl(`/api/orders/${id}/cancel`), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });

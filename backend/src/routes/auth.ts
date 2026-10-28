@@ -6,7 +6,6 @@ import prisma from '../db/prisma.js';
 import { generateToken, requireAuth, AuthenticatedRequest } from '../middleware/auth.js';
 import { logSystemAction } from '../middleware/audit.js';
 import { validateEmailAddress } from '../utils/emailValidator.js';
-import { sendOtpEmail } from '../utils/mailer.js';
 
 const router = Router();
 
@@ -63,99 +62,13 @@ const setAuthCookie = (res: Response, token: string) => {
   });
 };
 
-/**
- * Common handler for sending 6-digit OTP
- */
-async function handleSendOtp(req: any, res: Response): Promise<void> {
-  try {
-    const { email } = req.body || {};
-    if (!email) {
-      res.status(400).json({ error: 'Email address is required.' });
-      return;
-    }
-
-    // 1. Validate email format & disposable domain
-    const validation = validateEmailAddress(email);
-    if (!validation.valid || !validation.normalizedEmail) {
-      res.status(400).json({ error: validation.error || 'Invalid email address.' });
-      return;
-    }
-
-    const normalizedEmail = validation.normalizedEmail;
-
-    // 2. Check if email is already registered in User table
-    const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-    if (existingUser) {
-      res.status(400).json({ error: 'Email already exists. Please Sign In instead.' });
-      return;
-    }
-
-    // 3. Rate limit: maximum 1 OTP request per email per 60 seconds
-    const latestVerification = await prisma.emailVerification.findFirst({
-      where: { email: normalizedEmail },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    if (latestVerification) {
-      const timeSinceLastOtp = Date.now() - latestVerification.createdAt.getTime();
-      const COOLDOWN_MS = 60 * 1000; // 60 seconds
-      if (timeSinceLastOtp < COOLDOWN_MS) {
-        const remainingSeconds = Math.ceil((COOLDOWN_MS - timeSinceLastOtp) / 1000);
-        res.status(429).json({
-          error: `សូមរង់ចាំ ${remainingSeconds} វិនាទី មុននឹងស្នើសុំលេខកូដថ្មី (Please wait ${remainingSeconds}s before requesting a new code).`,
-          remainingSeconds,
-        });
-        return;
-      }
-    }
-
-    // 4. Generate a 6-digit random number
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5-minute expiry
-
-    // 5. Clean prior OTPs and save new OTP to DB
-    await prisma.emailVerification.deleteMany({ where: { email: normalizedEmail } });
-    await prisma.emailVerification.create({
-      data: {
-        email: normalizedEmail,
-        otp,
-        expiresAt,
-      },
-    });
-
-    console.log(`[Email OTP] Generated code ${otp} for ${normalizedEmail} (expires in 5 minutes at ${expiresAt.toISOString()})`);
-
-    // 6. Send email via Nodemailer
-    const sent = await sendOtpEmail(normalizedEmail, otp);
-    if (!sent) {
-      res.status(500).json({ error: 'Failed to dispatch email. Please check server logs.' });
-      return;
-    }
-
-    const responsePayload: Record<string, any> = {
-      success: true,
-      message: 'កូដផ្ទៀងផ្ទាត់គណនី S-Panel របស់អ្នកត្រូវបានផ្ញើរួចរាល់ (ផុតកំណត់ក្នុងរយៈពេល ៥ នាទី)។',
-      expiresInSeconds: 300,
-      cooldownSeconds: 60,
-    };
-
-    // Return devCode only during local non-production development for rapid automated testing
-    if (process.env.NODE_ENV !== 'production') {
-      responsePayload.devCode = otp;
-    }
-
-    res.status(200).json(responsePayload);
-  } catch (err: any) {
-    console.error('[Email OTP Error]', err);
-    res.status(500).json({ error: err.message || 'Failed to dispatch verification code.' });
-  }
-}
+import { sendVerificationCode } from '../controllers/authController.js';
 
 // POST /api/auth/send-otp (Standard endpoint)
-router.post('/send-otp', handleSendOtp);
+router.post('/send-otp', sendVerificationCode);
 
 // POST /api/auth/send-verification-code (Backward-compatible alias)
-router.post('/send-verification-code', handleSendOtp);
+router.post('/send-verification-code', sendVerificationCode);
 
 // POST /api/auth/register - User Registration with 6-Digit Email OTP Verification
 router.post('/register', async (req, res: Response): Promise<void> => {

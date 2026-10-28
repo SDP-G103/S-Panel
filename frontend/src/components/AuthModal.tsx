@@ -15,6 +15,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { User } from '../types';
+import { apiUrl } from '../services/api';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -113,7 +114,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
 
     setIsSendingCode(true);
     try {
-      const res = await fetch('/api/auth/send-otp', {
+      const res = await fetch(apiUrl('/api/auth/send-otp'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: sanitizedEmail }),
@@ -182,7 +183,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
     setLoading(true);
     setErrorMsg(null);
 
-    const endpoint = activeTab === 'register' ? '/api/auth/register' : '/api/auth/login';
+    const endpoint = apiUrl(activeTab === 'register' ? '/api/auth/register' : '/api/auth/login');
     const sanitizedEmail = email.trim().toLowerCase();
     setEmail(sanitizedEmail);
 

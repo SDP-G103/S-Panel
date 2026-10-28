@@ -13,6 +13,7 @@ import {
   Check,
 } from 'lucide-react';
 import { Order } from '../types';
+import { apiUrl } from '../services/api';
 
 interface OrdersListProps {
   orders: Order[];
@@ -48,7 +49,7 @@ export const OrdersList: React.FC<OrdersListProps> = ({ orders, onRefresh, onCan
     setIsSyncing(true);
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch('/api/orders/sync', {
+      const res = await fetch(apiUrl('/api/orders/sync'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -76,7 +77,7 @@ export const OrdersList: React.FC<OrdersListProps> = ({ orders, onRefresh, onCan
     setSyncingOrderId(orderId);
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch(`/api/orders/${orderId}/sync`, {
+      const res = await fetch(apiUrl(`/api/orders/${orderId}/sync`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

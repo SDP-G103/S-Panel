@@ -114,24 +114,17 @@ export const sendVerificationCode = async (req: Request, res: Response): Promise
       return;
     }
 
-    const responsePayload: Record<string, any> = {
+    res.status(200).json({
       success: true,
-      message: 'Verification code sent to your email (កូដផ្ទៀងផ្ទាត់ត្រូវបានផ្ញើរួចរាល់)',
-      expiresInSeconds: 300,
-      cooldownSeconds: 60,
-    };
-
-    // Return devCode only during local non-production development for rapid automated testing
-    if (process.env.NODE_ENV !== 'production') {
-      responsePayload.devCode = otpCode;
-    }
-
-    res.status(200).json(responsePayload);
+      message: 'Verification code sent to your email',
+    });
   } catch (error: any) {
     console.error('Send Code Error:', error);
     res.status(500).json({ error: error.message || 'Server error' });
   }
 };
+
+export const sendOtp = sendVerificationCode;
 
 /**
  * Handle user registration with 6-digit verification code

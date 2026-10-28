@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Code, Copy, Key, Terminal, Check, RefreshCw } from 'lucide-react';
 import { User } from '../types';
+import { apiUrl, API_BASE_URL } from '../services/api';
 
 interface ApiDocsProps {
   currentUser: User | null;
@@ -13,7 +14,7 @@ export const ApiDocs: React.FC<ApiDocsProps> = ({ currentUser, onRefreshUser }) 
   const [regenerating, setRegenerating] = useState(false);
 
   const apiKey = currentUser?.apiKey || 'YOUR_API_KEY_HERE';
-  const apiEndpoint = `${window.location.origin}/api/v2`;
+  const apiEndpoint = `${API_BASE_URL}/api/v2`;
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -26,7 +27,7 @@ export const ApiDocs: React.FC<ApiDocsProps> = ({ currentUser, onRefreshUser }) 
     setRegenerating(true);
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch('/api/auth/api-key/regenerate', {
+      const res = await fetch(apiUrl('/api/auth/api-key/regenerate'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });

@@ -1,29 +1,33 @@
 import nodemailer from 'nodemailer';
 
+const getEmailUser = (): string => {
+  return (process.env.EMAIL_USER && process.env.EMAIL_USER.trim() !== '')
+    ? process.env.EMAIL_USER.trim()
+    : 'panhaaa117745@gmail.com';
+};
+
+const getEmailPass = (): string => {
+  return (process.env.EMAIL_PASS && process.env.EMAIL_PASS.trim() !== '')
+    ? process.env.EMAIL_PASS.trim()
+    : 'cgkpxradnrekhcsj';
+};
+
 const getTransporter = () => {
-  const user = process.env.EMAIL_USER || process.env.SMTP_USER;
-  const pass = process.env.EMAIL_PASS || process.env.SMTP_PASS;
+  const user = getEmailUser();
+  const pass = getEmailPass();
 
   return nodemailer.createTransport({
     service: 'gmail',
     auth: {
-      user: user || '',
-      pass: pass || '',
+      user,
+      pass,
     },
   });
 };
 
 export const sendOtpEmail = async (toEmail: string, otpCode: string): Promise<boolean> => {
   try {
-    const emailUser = process.env.EMAIL_USER || process.env.SMTP_USER;
-    const emailPass = process.env.EMAIL_PASS || process.env.SMTP_PASS;
-
-    // Gracefully handle dev/test environment when credentials have not been configured yet
-    if (!emailUser || !emailPass) {
-      console.log(`[mailer.ts:DEV] SMTP credentials not set (EMAIL_USER/EMAIL_PASS). OTP for ${toEmail}: ${otpCode}`);
-      return true;
-    }
-
+    const emailUser = getEmailUser();
     const transporter = getTransporter();
 
     const mailOptions = {
@@ -43,7 +47,7 @@ export const sendOtpEmail = async (toEmail: string, otpCode: string): Promise<bo
               </span>
             </div>
             <p style="color: #6b7280; font-size: 13px; text-align: center; line-height: 1.4;">
-              លេខកូដនេះមានសុពលភាពត្រឹមតែ ១០ នាទីប៉ុណ្ណោះ។<br/>
+              លេខកូដនេះមានសុពលភាពត្រឹមតែ ៥ នាទីប៉ុណ្ណោះ។<br/>
               ប្រសិនបើអ្នកមិនបានស្នើសុំលេខកូដនេះទេ សូមកុំចែករំលែកវាទៅកាន់អ្នកដទៃ។
             </p>
           </div>

@@ -3,9 +3,9 @@
  * Tests OWASP defenses, rate limiting headers, RBAC security, and real database flows.
  */
 
+import process from 'node:process';
 import axios from 'axios';
-import fs from 'fs';
-import path from 'path';
+import prisma from '../src/db/prisma.js';
 
 const BASE_URL = process.env.TEST_API_URL || 'http://localhost:5001';
 
@@ -98,9 +98,15 @@ async function runTests() {
       email: testEmail,
     });
     assert(otpRes.status === 200, 'POST /api/auth/send-otp dispatches successfully');
-    assert(Boolean(otpRes.data.devCode), '6-digit OTP generated in development response');
-    const validOtp = otpRes.data.devCode;
-    assert(/^\d{6}$/.test(validOtp), 'OTP is exactly 6 numerical digits');
+    assert(otpRes.data.devCode === undefined, 'Raw OTP code is strictly not leaked in API response');
+
+    // Retrieve OTP directly from PostgreSQL database via Prisma
+    const dbVerification = await prisma.emailVerification.findFirst({
+      where: { email: testEmail },
+      orderBy: { createdAt: 'desc' },
+    });
+    const validOtp = dbVerification?.otp || '';
+    assert(Boolean(validOtp && /^\d{6}$/.test(validOtp)), '6-digit OTP securely recorded in PostgreSQL database');
 
     // 3.4 Rate limiting: Immediate second OTP request within 60s cooldown must be throttled
     try {
@@ -295,12 +301,15 @@ async function runTests() {
   console.log(` AUDIT SUMMARY: ${passed} PASSED, ${failed} FAILED `);
   console.log(`======================================================\n`);
 
+  await prisma.$disconnect();
+
   if (failed > 0) {
     process.exit(1);
   }
 }
 
-runTests().catch((err) => {
+runTests().catch(async (err) => {
   console.error('[Smoke Test Fatal Error]:', err);
+  await prisma.$disconnect();
   process.exit(1);
 });

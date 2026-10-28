@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { ReportingCase, MetaReportingGuide, User } from '../types';
+import { apiUrl } from '../services/api';
 
 interface ReportingCasesProps {
   currentUser: User | null;
@@ -71,7 +72,7 @@ export const ReportingCases: React.FC<ReportingCasesProps> = ({
   const fetchCases = async () => {
     if (!token) return;
     try {
-      const res = await fetch('/api/reporting/cases', {
+      const res = await fetch(apiUrl('/api/reporting/cases'), {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -85,7 +86,7 @@ export const ReportingCases: React.FC<ReportingCasesProps> = ({
 
   const fetchCaseDetail = async (id: string) => {
     try {
-      const res = await fetch(`/api/reporting/cases/${id}`, {
+      const res = await fetch(apiUrl(`/api/reporting/cases/${id}`), {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -109,7 +110,7 @@ export const ReportingCases: React.FC<ReportingCasesProps> = ({
 
     setAddingEvidence(true);
     try {
-      const res = await fetch(`/api/reporting/cases/${selectedCase.id}/evidence`, {
+      const res = await fetch(apiUrl(`/api/reporting/cases/${selectedCase.id}/evidence`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

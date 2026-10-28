@@ -20,6 +20,7 @@ import {
   Download,
 } from 'lucide-react';
 import { Transaction } from '../types';
+import { apiUrl } from '../services/api';
 
 interface DepositModalProps {
   isOpen: boolean;
@@ -182,7 +183,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       formData.append('bill_number', billNum);
       formData.append('slip', slipFile);
 
-      const res = await fetch('/api/payments/khqr/submit-slip', {
+      const res = await fetch(apiUrl('/api/payments/khqr/submit-slip'), {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -222,7 +223,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     setFetchingHistory(true);
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch('/api/user/transactions', {
+      const res = await fetch(apiUrl('/api/user/transactions'), {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -249,7 +250,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch('/api/payments/khqr/generate', {
+      const res = await fetch(apiUrl('/api/payments/khqr/generate'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -313,7 +314,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     pollIntervalRef.current = setInterval(async () => {
       try {
         const token = localStorage.getItem('token');
-        const res = await fetch(`/api/payments/khqr/check-status/${billNumber}`, {
+        const res = await fetch(apiUrl(`/api/payments/khqr/check-status/${billNumber}`), {
           headers: { Authorization: `Bearer ${token}` },
         });
         const data = await res.json();
@@ -340,7 +341,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     setLoading(true);
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch('/api/wallet/crypto/generate', {
+      const res = await fetch(apiUrl('/api/wallet/crypto/generate'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

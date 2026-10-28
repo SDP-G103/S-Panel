@@ -45,9 +45,10 @@ app.use(
 );
 
 // 2. Strict CORS & Environment Isolation
+const defaultOrigins = ['https://s-panel-omega.vercel.app', 'http://localhost:3000', 'http://localhost:5173'];
 const configuredOrigins = process.env.CORS_ORIGIN
-  ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim().replace(/\/+$/, ''))
-  : [];
+  ? [...new Set([...process.env.CORS_ORIGIN.split(',').map((o) => o.trim().replace(/\/+$/, '')), ...defaultOrigins])]
+  : defaultOrigins;
 
 app.use(
   cors({
@@ -98,6 +99,7 @@ const authLimiter = rateLimit({
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/send-verification-code', authLimiter);
+app.use('/api/auth/send-otp', authLimiter);
 
 // Payment / KHQR rate limiter to prevent invoice flooding & resource exhaustion
 const paymentQRLimiter = rateLimit({
