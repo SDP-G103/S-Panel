@@ -6,7 +6,7 @@ import prisma from '../db/prisma.js';
 import { generateToken, requireAuth, AuthenticatedRequest } from '../middleware/auth.js';
 import { logSystemAction } from '../middleware/audit.js';
 import { validateEmailAddress } from '../utils/emailValidator.js';
-import { sendVerificationOtpEmail } from '../services/emailService.js';
+import { sendOtpEmail } from '../utils/mailer.js';
 
 const router = Router();
 
@@ -126,14 +126,17 @@ async function handleSendOtp(req: any, res: Response): Promise<void> {
     console.log(`[Email OTP] Generated code ${otp} for ${normalizedEmail} (expires in 5 minutes at ${expiresAt.toISOString()})`);
 
     // 6. Send email via Nodemailer
-    const emailResult = await sendVerificationOtpEmail(normalizedEmail, otp);
+    const sent = await sendOtpEmail(normalizedEmail, otp);
+    if (!sent) {
+      res.status(500).json({ error: 'Failed to dispatch email. Please check server logs.' });
+      return;
+    }
 
     const responsePayload: Record<string, any> = {
       success: true,
       message: 'កូដផ្ទៀងផ្ទាត់គណនី S-Panel របស់អ្នកត្រូវបានផ្ញើរួចរាល់ (ផុតកំណត់ក្នុងរយៈពេល ៥ នាទី)។',
       expiresInSeconds: 300,
       cooldownSeconds: 60,
-      simulated: emailResult.simulated || false,
     };
 
     // Return devCode only during local non-production development for rapid automated testing
