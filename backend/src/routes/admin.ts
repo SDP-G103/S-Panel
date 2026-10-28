@@ -1,0 +1,248 @@
+import { Router, Response } from 'express';
+import { z } from 'zod';
+import prisma from '../db/prisma.js';
+import { requireAuth, requireAdmin, AuthenticatedRequest } from '../middleware/auth.js';
+import { logSystemAction } from '../middleware/audit.js';
+import { runStatusSyncJob } from '../workers/dispatcher.js';
+import {
+  approveDepositPayment,
+  rejectDepositPayment,
+  getPendingDeposits,
+} from '../controllers/paymentController.js';
+
+const router = Router();
+
+// Protect all admin routes
+router.use(requireAuth);
+router.use(requireAdmin);
+
+// GET /api/admin/stats - Real-time Executive & Profit Tracking Dashboard
+router.get('/stats', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const totalUsers = await prisma.user.count();
+    const totalOrders = await prisma.order.count();
+    
+    // Status breakdown
+    const pendingOrders = await prisma.order.count({ where: { status: 'Pending' } });
+    const inProgressOrders = await prisma.order.count({ where: { status: 'In_Progress' } });
+    const completedOrders = await prisma.order.count({ where: { status: 'Completed' } });
+    const canceledOrders = await prisma.order.count({ where: { status: 'Canceled' } });
+    const partialOrders = await prisma.order.count({ where: { status: 'Partial' } });
+
+    // Aggregated financial calculations in database
+    const orderFinancials = await prisma.order.aggregate({
+      where: {
+        status: { in: ['Completed', 'In_Progress', 'Partial'] },
+      },
+      _sum: {
+        charge: true,
+        cost: true,
+      },
+    });
+
+    const grossRevenue = orderFinancials._sum.charge || 0;
+    const totalProviderCost = orderFinancials._sum.cost || 0;
+    const netProfit = grossRevenue - totalProviderCost;
+
+    // Aggregated Total Deposits directly in database
+    const depositFinancials = await prisma.transaction.aggregate({
+      where: { status: 'success' },
+      _sum: {
+        amount: true,
+      },
+    });
+    const totalDeposits = depositFinancials._sum.amount || 0;
+
+    res.json({
+      overview: {
+        totalUsers,
+        totalOrders,
+        grossRevenue: parseFloat(grossRevenue.toFixed(4)),
+        totalProviderCost: parseFloat(totalProviderCost.toFixed(4)),
+        netProfit: parseFloat(netProfit.toFixed(4)),
+        totalDeposits: parseFloat(totalDeposits.toFixed(2)),
+      },
+      orderStats: {
+        pending: pendingOrders,
+        inProgress: inProgressOrders,
+        completed: completedOrders,
+        partial: partialOrders,
+        canceled: canceledOrders,
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/admin/users - List users
+router.get('/users', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const users = await prisma.user.findMany({
+      select: {
+        id: true,
+        email: true,
+        balance: true,
+        role: true,
+        apiKey: true,
+        createdAt: true,
+        _count: {
+          select: { orders: true, transactions: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+
+    res.json({ users });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+const adjustBalanceSchema = z.object({
+  amount: z.number(), // positive to add, negative to deduct
+  reason: z.string().min(3),
+});
+
+// POST /api/admin/users/:id/balance - Manual balance adjustment with audit logging
+router.post('/users/:id/balance', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const { amount, reason } = adjustBalanceSchema.parse(req.body);
+
+    const user = await prisma.user.findUnique({ where: { id } });
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    if (user.balance + amount < 0) {
+      res.status(400).json({ error: 'Cannot deduct more than user current balance.' });
+      return;
+    }
+
+    const updatedUser = await prisma.user.update({
+      where: { id },
+      data: {
+        balance: { increment: amount },
+      },
+      select: { id: true, email: true, balance: true },
+    });
+
+    await logSystemAction(req, 'ADMIN_BALANCE_ADJUSTMENT', req.user!.id, {
+      targetUserId: id,
+      targetEmail: user.email,
+      adjustedAmount: amount,
+      previousBalance: user.balance,
+      newBalance: updatedUser.balance,
+      reason,
+    });
+
+    res.json({
+      message: `Balance adjusted by $${amount.toFixed(4)}. New balance: $${updatedUser.balance.toFixed(4)}`,
+      user: updatedUser,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Providers Management
+// GET /api/admin/providers
+router.get('/providers', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const providers = await prisma.provider.findMany({
+      include: {
+        _count: { select: { services: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    res.json({ providers });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+const providerSchema = z.object({
+  name: z.string().min(1),
+  apiUrl: z.string().url(),
+  apiKey: z.string().min(1),
+  status: z.enum(['active', 'inactive']).default('active'),
+});
+
+// POST /api/admin/providers
+router.post('/providers', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const data = providerSchema.parse(req.body);
+    const provider = await prisma.provider.create({ data });
+    await logSystemAction(req, 'PROVIDER_CREATE', req.user!.id, { providerId: provider.id, name: provider.name });
+    res.status(201).json({ message: 'Provider created successfully', provider });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// PUT /api/admin/providers/:id
+router.put('/providers/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const data = providerSchema.partial().parse(req.body);
+    const provider = await prisma.provider.update({
+      where: { id },
+      data,
+    });
+    await logSystemAction(req, 'PROVIDER_UPDATE', req.user!.id, { providerId: id });
+    res.json({ message: 'Provider updated', provider });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// DELETE /api/admin/providers/:id
+router.delete('/providers/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    await prisma.provider.delete({ where: { id } });
+    await logSystemAction(req, 'PROVIDER_DELETE', req.user!.id, { providerId: id });
+    res.json({ message: 'Provider deleted' });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/admin/logs - View System Audit Trail
+router.get('/logs', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const logs = await prisma.systemLog.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        user: { select: { email: true, role: true } },
+      },
+    });
+
+    res.json({ logs });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/admin/sync-orders - Trigger manual status sync & refund check
+router.post('/sync-orders', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const result = await runStatusSyncJob();
+    await logSystemAction(req, 'ADMIN_TRIGGER_STATUS_SYNC', req.user!.id, result);
+    res.json({ message: 'Order status sync completed', ...result });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Payments & Deposit Slip Review Management
+router.get('/payments/pending', getPendingDeposits);
+router.post('/payments/approve', approveDepositPayment);
+router.post('/payments/reject', rejectDepositPayment);
+
+export default router;

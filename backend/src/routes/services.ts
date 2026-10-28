@@ -1,0 +1,199 @@
+import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import prisma from '../db/prisma.js';
+import { requireAuth, requireAdmin, AuthenticatedRequest } from '../middleware/auth.js';
+import { SmmClient } from '../utils/smmClient.js';
+import { logSystemAction } from '../middleware/audit.js';
+
+const router = Router();
+
+import { SERVICES, findService } from '../config/services.js';
+
+// GET /api/services - Public/Client list of services
+router.get('/', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rawServices = await prisma.service.findMany({
+      where: { isActive: true },
+      orderBy: [{ category: 'asc' }, { ratePer1k: 'asc' }],
+      select: {
+        id: true,
+        category: true,
+        name: true,
+        ratePer1k: true,
+        minQuantity: true,
+        maxQuantity: true,
+        providerServiceId: true,
+        isActive: true,
+      },
+    });
+
+    // Enrich each service with config metadata (badge, description, warningNotice)
+    const services = rawServices.map((svc) => {
+      const config = findService(svc.id) || findService(svc.providerServiceId);
+      return {
+        ...svc,
+        description: config?.description || '',
+        badge: config?.badge || '',
+        warningNotice: config?.warningNotice || '',
+        refill: config?.refill ?? true,
+      };
+    });
+
+    // Group services by category
+    const categories: Record<string, typeof services> = {};
+    for (const service of services) {
+      if (!categories[service.category]) {
+        categories[service.category] = [];
+      }
+      categories[service.category].push(service);
+    }
+
+    res.json({ services, categories });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/services/admin - Full service list for admin (including cost and provider info)
+router.get('/admin', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const services = await prisma.service.findMany({
+      include: {
+        provider: {
+          select: { id: true, name: true, apiUrl: true, status: true },
+        },
+      },
+      orderBy: [{ category: 'asc' }, { name: 'asc' }],
+    });
+
+    res.json({ services });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+const serviceSchema = z.object({
+  category: z.string().min(1),
+  name: z.string().min(1),
+  providerId: z.string().optional().nullable(),
+  providerServiceId: z.string().optional().nullable(),
+  ratePer1k: z.number().positive(),
+  costPer1k: z.number().min(0).default(0),
+  minQuantity: z.number().int().positive(),
+  maxQuantity: z.number().int().positive(),
+  isActive: z.boolean().default(true),
+});
+
+// POST /api/services/admin - Create service
+router.post('/admin', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const data = serviceSchema.parse(req.body);
+    const service = await prisma.service.create({ data });
+    await logSystemAction(req, 'SERVICE_CREATE', req.user!.id, { serviceId: service.id, name: service.name });
+    res.status(201).json({ message: 'Service created successfully', service });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// PUT /api/services/admin/:id - Update service
+router.put('/admin/:id', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const data = serviceSchema.partial().parse(req.body);
+    const service = await prisma.service.update({
+      where: { id },
+      data,
+    });
+    await logSystemAction(req, 'SERVICE_UPDATE', req.user!.id, { serviceId: id });
+    res.json({ message: 'Service updated', service });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// DELETE /api/services/admin/:id - Delete service
+router.delete('/admin/:id', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    await prisma.service.delete({ where: { id } });
+    await logSystemAction(req, 'SERVICE_DELETE', req.user!.id, { serviceId: id });
+    res.json({ message: 'Service removed' });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/services/sync/:providerId - Sync services from Provider API
+router.post('/sync/:providerId', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { providerId } = req.params;
+    const provider = await prisma.provider.findUnique({ where: { id: providerId } });
+    if (!provider) {
+      res.status(404).json({ error: 'Provider not found' });
+      return;
+    }
+
+    const client = new SmmClient(provider.apiUrl, provider.apiKey);
+    const remoteServices = await client.getServices();
+
+    if (!Array.isArray(remoteServices) || remoteServices.length === 0) {
+      res.status(400).json({ error: 'No services returned by provider or API error' });
+      return;
+    }
+
+    let syncedCount = 0;
+    // Default profit margin 30% markup over cost
+    const markupMultiplier = 1.3;
+
+    for (const remote of remoteServices) {
+      const cost = parseFloat(remote.rate) || 0.1;
+      const sellingRate = parseFloat((cost * markupMultiplier).toFixed(4));
+      const minQty = parseInt(remote.min, 10) || 100;
+      const maxQty = parseInt(remote.max, 10) || 10000;
+
+      // Upsert service
+      const existing = await prisma.service.findFirst({
+        where: {
+          providerId: provider.id,
+          providerServiceId: String(remote.service),
+        },
+      });
+
+      if (existing) {
+        await prisma.service.update({
+          where: { id: existing.id },
+          data: {
+            name: remote.name,
+            category: remote.category || 'General',
+            costPer1k: cost,
+            minQuantity: minQty,
+            maxQuantity: maxQty,
+          },
+        });
+      } else {
+        await prisma.service.create({
+          data: {
+            name: remote.name,
+            category: remote.category || 'General',
+            providerId: provider.id,
+            providerServiceId: String(remote.service),
+            costPer1k: cost,
+            ratePer1k: sellingRate,
+            minQuantity: minQty,
+            maxQuantity: maxQty,
+            isActive: true,
+          },
+        });
+      }
+      syncedCount++;
+    }
+
+    await logSystemAction(req, 'PROVIDER_SYNC_SERVICES', req.user!.id, { providerId, count: syncedCount });
+    res.json({ message: `Successfully synced ${syncedCount} services from provider`, count: syncedCount });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+export default router;
