@@ -4,6 +4,7 @@ import prisma from '../db/prisma.js';
 import { requireAuth, requireAdmin, AuthenticatedRequest } from '../middleware/auth.js';
 import { SmmClient } from '../utils/smmClient.js';
 import { logSystemAction } from '../middleware/audit.js';
+import { syncServicesHandler } from '../controllers/admin.controller.js';
 
 const router = Router();
 
@@ -14,12 +15,19 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
   try {
     const rawServices = await prisma.service.findMany({
       where: { isActive: true },
-      orderBy: [{ category: 'asc' }, { ratePer1k: 'asc' }],
+      orderBy: [{ category: 'asc' }, { rate: 'asc' }],
       select: {
         id: true,
+        serviceId: true,
         category: true,
         name: true,
+        rate: true,
+        originalRate: true,
+        min: true,
+        max: true,
+        type: true,
         ratePer1k: true,
+        costPer1k: true,
         minQuantity: true,
         maxQuantity: true,
         providerServiceId: true,
@@ -29,9 +37,22 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
 
     // Enrich each service with config metadata (badge, description, warningNotice)
     const services = rawServices.map((svc) => {
-      const config = findService(svc.id) || findService(svc.providerServiceId);
+      const config = findService(svc.id) || findService(svc.providerServiceId) || findService(svc.serviceId);
+      const effectiveRate = svc.rate > 0 ? svc.rate : svc.ratePer1k;
+      const effectiveCost = svc.originalRate > 0 ? svc.originalRate : (svc.costPer1k || 0);
+      const effectiveMin = svc.min > 0 ? svc.min : svc.minQuantity;
+      const effectiveMax = svc.max > 0 ? svc.max : svc.maxQuantity;
+
       return {
         ...svc,
+        rate: effectiveRate,
+        ratePer1k: effectiveRate,
+        originalRate: effectiveCost,
+        costPer1k: effectiveCost,
+        min: effectiveMin,
+        minQuantity: effectiveMin,
+        max: effectiveMax,
+        maxQuantity: effectiveMax,
         description: config?.description || '',
         badge: config?.badge || '',
         warningNotice: config?.warningNotice || '',
@@ -123,6 +144,9 @@ router.delete('/admin/:id', requireAuth, requireAdmin, async (req: Authenticated
     res.status(500).json({ error: err.message });
   }
 });
+
+// POST /api/services/sync - Sync services from Khmer-SMM provider with profit margin
+router.post('/sync', requireAuth, requireAdmin, syncServicesHandler);
 
 // POST /api/services/sync/:providerId - Sync services from Provider API
 router.post('/sync/:providerId', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {

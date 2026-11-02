@@ -39,18 +39,28 @@ model Provider {
 
 model Service {
   id                String    @id @default(uuid())
-  category          String
+  serviceId         String?   @unique // provider's original ID from Khmer-SMM
   name              String
+  category          String
+  rate              Float     @default(0.0) // our calculated selling rate
+  originalRate      Float     @default(0.0) // rate fetched from Khmer-SMM
+  min               Int       @default(10) // minimum quantity
+  max               Int       @default(10000) // maximum quantity
+  type              String    @default("Default")
+  isActive          Boolean   @default(true)
   providerId        String?
   providerServiceId String?
-  ratePer1k         Float // User selling rate per 1,000
-  costPer1k         Float     @default(0.0) // Provider cost per 1,000
+  ratePer1k         Float     @default(0.0) // User selling rate per 1,000 (legacy compatibility)
+  costPer1k         Float     @default(0.0) // Provider cost per 1,000 (legacy compatibility)
   minQuantity       Int       @default(100)
   maxQuantity       Int       @default(10000)
-  isActive          Boolean   @default(true)
   createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
   provider          Provider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
   orders            Order[]
+
+  @@index([category])
+  @@index([serviceId])
 }
 
 model Order {

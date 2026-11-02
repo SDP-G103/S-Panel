@@ -9,6 +9,7 @@ import {
   rejectDepositPayment,
   getPendingDeposits,
 } from '../controllers/paymentController.js';
+import { syncServicesHandler } from '../controllers/admin.controller.js';
 
 const router = Router();
 
@@ -230,6 +231,9 @@ router.get('/logs', async (req: AuthenticatedRequest, res: Response): Promise<vo
     res.status(500).json({ error: err.message });
   }
 });
+
+// POST /api/admin/services/sync - Synchronize services from Khmer-SMM provider with profit margin
+router.post('/services/sync', syncServicesHandler);
 
 // POST /api/admin/sync-orders - Trigger manual status sync & refund check
 router.post('/sync-orders', async (req: AuthenticatedRequest, res: Response): Promise<void> => {

@@ -7,6 +7,7 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { ApiDocs } from './components/ApiDocs';
 import { SupportTickets } from './components/SupportTickets';
 import { ReportingCases } from './components/ReportingCases';
+import { ServicesList } from './components/ServicesList';
 import { AuthModal } from './components/AuthModal';
 import { User, Service, Order } from './types';
 import { apiUrl } from './services/api';
@@ -48,6 +49,8 @@ export function App() {
       const path = window.location.pathname;
       if (path === '/admin' || path === '/admin/') {
         setActiveTab('admin');
+      } else if (path === '/services' || path === '/services/') {
+        setActiveTab('services');
       }
     };
     checkLocation();
@@ -70,8 +73,12 @@ export function App() {
       if (window.location.pathname !== '/admin') {
         window.history.pushState(null, '', '/admin');
       }
+    } else if (tab === 'services') {
+      if (window.location.pathname !== '/services') {
+        window.history.pushState(null, '', '/services');
+      }
     } else {
-      if (window.location.pathname === '/admin') {
+      if (window.location.pathname === '/admin' || window.location.pathname === '/services') {
         window.history.pushState(null, '', '/');
       }
     }
@@ -217,6 +224,16 @@ export function App() {
             }}
             onOpenDeposit={() => setIsDepositOpen(true)}
             onOpenAuth={() => setIsAuthOpen(true)}
+          />
+        )}
+
+        {activeTab === 'services' && (
+          <ServicesList
+            services={services}
+            currency={currency}
+            onSelectService={(_serviceId) => {
+              handleTabChange('new-order');
+            }}
           />
         )}
 

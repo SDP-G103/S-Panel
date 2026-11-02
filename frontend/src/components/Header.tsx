@@ -15,6 +15,7 @@ import {
   Sun,
   Moon,
   X,
+  Layers,
 } from 'lucide-react';
 import { User } from '../types';
 
@@ -81,6 +82,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const navItems = [
     { id: 'new-order', label: 'New Order', icon: ShoppingBag },
+    { id: 'services', label: 'Services', icon: Layers },
     { id: 'orders', label: 'Orders', icon: ListOrdered },
     { id: 'deposit', label: 'Deposit', icon: CreditCard },
     {

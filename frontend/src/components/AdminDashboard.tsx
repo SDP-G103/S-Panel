@@ -39,6 +39,13 @@ export const AdminDashboard: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
+  // Khmer-SMM Services Synchronization State
+  const [syncProfitPercentage, setSyncProfitPercentage] = useState<number>(15);
+  const [isSyncingServices, setIsSyncingServices] = useState<boolean>(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [serviceSearchQuery, setServiceSearchQuery] = useState<string>('');
+  const [serviceCategoryFilter, setServiceCategoryFilter] = useState<string>('all');
+
   // Balance adjustment state
   const [adjustUserId, setAdjustUserId] = useState<string | null>(null);
   const [adjustAmount, setAdjustAmount] = useState<number>(0);
@@ -133,6 +140,48 @@ export const AdminDashboard: React.FC = () => {
       console.error('Failed to load admin data:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSyncServices = async () => {
+    if (isSyncingServices) return;
+    setIsSyncingServices(true);
+    setSyncNotice(null);
+    try {
+      const res = await fetch(apiUrl('/api/admin/services/sync'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          profitMargin: Number(syncProfitPercentage) || 15,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const msg = data.message || `Successfully synchronized ${data.count} services from Khmer-SMM!`;
+        setSyncNotice(`✅ ${msg}`);
+        alert(`✅ ${msg}`);
+        // Reload services list
+        const servRes = await fetch(apiUrl('/api/services/admin'), {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (servRes.ok) {
+          const s = await servRes.json();
+          setServices(s.services || []);
+        }
+      } else {
+        const errMsg = data.error || 'Failed to synchronize services from Khmer-SMM provider';
+        setSyncNotice(`❌ ${errMsg}`);
+        alert(`❌ Sync failed: ${errMsg}`);
+      }
+    } catch (err: any) {
+      const errorText = `Network error: ${err.message}`;
+      setSyncNotice(`❌ ${errorText}`);
+      alert(`❌ ${errorText}`);
+    } finally {
+      setIsSyncingServices(false);
     }
   };
 
@@ -1210,49 +1259,192 @@ export const AdminDashboard: React.FC = () => {
 
       {/* Tab: Services & Pricing */}
       {activeTab === 'services' && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 font-mono uppercase border-b border-slate-200 dark:border-slate-800">
-              <tr>
-                <th className="py-3 px-4">Service</th>
-                <th className="py-3 px-4">Category</th>
-                <th className="py-3 px-4">Selling Rate / 1k</th>
-                <th className="py-3 px-4">Provider Cost / 1k</th>
-                <th className="py-3 px-4">Gross Margin</th>
-                <th className="py-3 px-4">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-300">
-              {services.map((s, idx) => {
-                const margin = s.costPer1k ? ((s.ratePer1k - s.costPer1k) / s.ratePer1k) * 100 : 100;
-                return (
-                  <tr
-                    key={s.id}
-                    className={`${
-                      idx % 2 === 0 ? 'bg-white dark:bg-slate-900/50' : 'bg-slate-50/70 dark:bg-slate-800/30'
-                    } hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors`}
-                  >
-                    <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100">{s.name}</td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-300">{s.category}</td>
-                    <td className="py-3 px-4 font-mono font-bold text-cyan-600 dark:text-cyan-400">
-                      ${s.ratePer1k.toFixed(4)}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-slate-500 dark:text-slate-400">
-                      ${(s.costPer1k || 0).toFixed(4)}
-                    </td>
-                    <td className="py-3 px-4 font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                      {margin.toFixed(1)}%
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-semibold border border-emerald-500/20">
-                        Active
-                      </span>
-                    </td>
+        <div className="space-y-6">
+          {/* Khmer-SMM Automated Synchronization Engine Card */}
+          <div className="p-6 rounded-3xl bg-linear-to-br from-slate-900 via-slate-800 to-slate-900 text-white shadow-xl border border-slate-700/60 relative overflow-hidden">
+            <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <div className="space-y-1.5 max-w-xl">
+                <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-mono font-bold">
+                  <RefreshCw className={`w-3 h-3 ${isSyncingServices ? 'animate-spin text-emerald-400' : ''}`} />
+                  <span>Khmer-SMM Synchronization Engine</span>
+                </div>
+                <h3 className="text-lg sm:text-xl font-black tracking-tight text-white">
+                  Automated Services &amp; Margin Controller
+                </h3>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Fetches live services catalog directly from Khmer-SMM API v2, automatically applies your profit markup percentage, and updates Neon Database.
+                </p>
+              </div>
+
+              {/* Profit Input & Sync Action Button */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 bg-white/10 dark:bg-slate-950/40 p-3 rounded-2xl border border-white/10 backdrop-blur-md">
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 border border-white/10">
+                  <span className="text-xs font-semibold text-slate-200 whitespace-nowrap">Profit Margin:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="500"
+                    step="1"
+                    value={syncProfitPercentage}
+                    onChange={(e) => setSyncProfitPercentage(parseFloat(e.target.value) || 0)}
+                    disabled={isSyncingServices}
+                    className="w-16 px-2 py-1 text-center font-mono font-bold text-xs bg-slate-900/80 text-emerald-300 rounded-lg border border-emerald-500/30 focus:outline-hidden"
+                  />
+                  <span className="text-xs font-bold text-emerald-400">%</span>
+                </div>
+
+                <button
+                  id="btn-sync-khmer-smm"
+                  type="button"
+                  onClick={handleSyncServices}
+                  disabled={isSyncingServices}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-800/60 text-white text-xs font-bold transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingServices ? 'animate-spin' : ''}`} />
+                  <span>
+                    {isSyncingServices ? 'Synchronizing Catalog...' : '🔄 Sync Services from Khmer-SMM'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Sync Notice Alert */}
+            {syncNotice && (
+              <div className="mt-4 p-3 rounded-xl bg-white/10 border border-white/20 text-xs font-mono flex items-center justify-between">
+                <span>{syncNotice}</span>
+                <button
+                  onClick={() => setSyncNotice(null)}
+                  className="text-slate-400 hover:text-white ml-2 text-sm"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Search & Filter Controls */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search services by ID, name, or category..."
+                value={serviceSearchQuery}
+                onChange={(e) => setServiceSearchQuery(e.target.value)}
+                className="w-full pl-10 pr-4 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-hidden font-mono"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-500 font-mono whitespace-nowrap">Category:</span>
+              <select
+                value={serviceCategoryFilter}
+                onChange={(e) => setServiceCategoryFilter(e.target.value)}
+                className="px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-hidden cursor-pointer"
+              >
+                <option value="all">All Categories</option>
+                {Array.from(new Set(services.map((s) => s.category).filter(Boolean))).sort().map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Services Table */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-xs">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-mono">
+              <span>
+                Total Database Services: <strong className="text-slate-900 dark:text-white">{services.length.toLocaleString()}</strong>
+              </span>
+              <button
+                onClick={loadAllAdminData}
+                className="text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Refresh Table</span>
+              </button>
+            </div>
+
+            <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 font-mono uppercase border-b border-slate-200 dark:border-slate-800 sticky top-0 z-10 backdrop-blur-md">
+                  <tr>
+                    <th className="py-3 px-4">Provider ID</th>
+                    <th className="py-3 px-4">Service</th>
+                    <th className="py-3 px-4">Category</th>
+                    <th className="py-3 px-4 text-right">Khmer-SMM Cost</th>
+                    <th className="py-3 px-4 text-right">Selling Rate / 1k</th>
+                    <th className="py-3 px-4 text-center">Gross Margin</th>
+                    <th className="py-3 px-4 text-center">Min - Max</th>
+                    <th className="py-3 px-4 text-center">Status</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-300">
+                  {services
+                    .filter((s) => {
+                      const matchesCategory =
+                        serviceCategoryFilter === 'all' || s.category === serviceCategoryFilter;
+                      const q = serviceSearchQuery.toLowerCase().trim();
+                      const matchesSearch =
+                        !q ||
+                        s.name.toLowerCase().includes(q) ||
+                        s.category.toLowerCase().includes(q) ||
+                        String(s.serviceId || '').includes(q) ||
+                        String(s.providerServiceId || '').includes(q);
+                      return matchesCategory && matchesSearch;
+                    })
+                    .map((s, idx) => {
+                      const cost = Number(s.originalRate ?? s.costPer1k ?? 0);
+                      const rate = Number(s.rate ?? s.ratePer1k ?? 0);
+                      const margin = cost > 0 && rate > 0 ? ((rate - cost) / rate) * 100 : 15;
+                      const min = s.min ?? s.minQuantity ?? 10;
+                      const max = s.max ?? s.maxQuantity ?? 10000;
+                      const pId = s.serviceId || s.providerServiceId || s.id.slice(0, 8);
+
+                      return (
+                        <tr
+                          key={s.id || idx}
+                          className={`${
+                            idx % 2 === 0 ? 'bg-white dark:bg-slate-900/50' : 'bg-slate-50/70 dark:bg-slate-800/30'
+                          } hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors`}
+                        >
+                          <td className="py-3 px-4 font-mono font-bold text-slate-500 dark:text-slate-400">
+                            #{pId}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100 max-w-sm">
+                            {s.name}
+                          </td>
+                          <td className="py-3 px-4 text-slate-600 dark:text-slate-300 font-mono text-[11px]">
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800">
+                              {s.category}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono text-slate-500 dark:text-slate-400">
+                            ${cost.toFixed(4)}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono font-bold text-cyan-600 dark:text-cyan-400">
+                            ${rate.toFixed(4)}
+                          </td>
+                          <td className="py-3 px-4 text-center font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                            {margin.toFixed(1)}%
+                          </td>
+                          <td className="py-3 px-4 text-center font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                            {min.toLocaleString()} - {max.toLocaleString()}
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-semibold border border-emerald-500/20">
+                              Active
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
 

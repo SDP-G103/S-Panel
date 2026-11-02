@@ -38,20 +38,32 @@ export const NewOrder: React.FC<NewOrderProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Merge centralized SMMSpeed configuration with fetched services
+  // Merge centralized configuration with fetched services
   const allServices = useMemo(() => {
-    const list: Service[] = [...services];
+    const list: Service[] = services.map((s) => ({
+      ...s,
+      ratePer1k: Number(s.rate ?? s.ratePer1k ?? 0),
+      costPer1k: Number(s.originalRate ?? s.costPer1k ?? 0),
+      minQuantity: Number(s.min ?? s.minQuantity ?? 10),
+      maxQuantity: Number(s.max ?? s.maxQuantity ?? 10000),
+    }));
+
     for (const cfg of CONFIG_SERVICES) {
       const idx = list.findIndex(
-        (s) => s.id === cfg.id || String(s.providerServiceId) === String(cfg.providerServiceId)
+        (s) => s.id === cfg.id || String(s.providerServiceId) === String(cfg.providerServiceId) || String(s.serviceId) === String(cfg.providerServiceId)
       );
       const enriched: Service = {
         id: cfg.id,
+        serviceId: cfg.providerServiceId,
         category: cfg.category,
         name: cfg.name,
+        rate: cfg.pricePer1k,
         ratePer1k: cfg.pricePer1k,
+        originalRate: cfg.providerRatePer1k,
         costPer1k: cfg.providerRatePer1k,
+        min: cfg.min,
         minQuantity: cfg.min,
+        max: cfg.max,
         maxQuantity: cfg.max,
         isActive: true,
         providerServiceId: cfg.providerServiceId,
@@ -72,7 +84,7 @@ export const NewOrder: React.FC<NewOrderProps> = ({
 
   // Extract unique categories
   const categories = useMemo(() => {
-    const list = Array.from(new Set(allServices.map((s) => s.category)));
+    const list = Array.from(new Set(allServices.map((s) => s.category).filter(Boolean)));
     return ['All', ...list];
   }, [allServices]);
 
@@ -221,11 +233,15 @@ export const NewOrder: React.FC<NewOrderProps> = ({
                 onChange={(e) => setSelectedServiceId(e.target.value)}
                 className="w-full glass-input px-4 py-3 text-sm focus:border-slate-900 dark:focus:border-white focus:ring-1 focus:ring-slate-900 dark:focus:ring-white bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-slate-200 dark:border-slate-700 cursor-pointer"
               >
-                {filteredServices.map((service) => (
-                  <option key={service.id} value={service.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
-                    [{service.category}] {service.name} — ${service.ratePer1k.toFixed(2)}/1K
-                  </option>
-                ))}
+                {filteredServices.map((service) => {
+                  const rateVal = Number(service.rate ?? service.ratePer1k ?? 0);
+                  const sId = service.serviceId || service.providerServiceId || service.id.slice(0, 6);
+                  return (
+                    <option key={service.id} value={service.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                      [{service.category}] #{sId} {service.name} — ${rateVal.toFixed(4)}/1K
+                    </option>
+                  );
+                })}
               </select>
 
               {/* Service Details & Warning Notice */}

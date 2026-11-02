@@ -10,12 +10,18 @@ export interface User {
 
 export interface Service {
   id: string;
+  serviceId?: string | number;
   category: string;
   name: string;
+  rate?: number;
+  originalRate?: number;
   ratePer1k: number;
   costPer1k?: number;
+  min?: number;
+  max?: number;
   minQuantity: number;
   maxQuantity: number;
+  type?: string;
   isActive: boolean;
   providerServiceId?: string | number;
   description?: string;

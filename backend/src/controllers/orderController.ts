@@ -48,22 +48,28 @@ export async function executeProtectedSmmOrder(
     where: {
       OR: [
         { id: String(serviceId) },
+        { serviceId: String(serviceId) },
         { providerServiceId: String(serviceId) },
       ],
     },
   });
 
   if (!serviceConfig && dbService) {
+    const effectiveRate = dbService.rate > 0 ? dbService.rate : dbService.ratePer1k;
+    const effectiveCost = dbService.originalRate > 0 ? dbService.originalRate : (dbService.costPer1k || 0.3882);
+    const effectiveMin = dbService.min > 0 ? dbService.min : dbService.minQuantity;
+    const effectiveMax = dbService.max > 0 ? dbService.max : dbService.maxQuantity;
+
     serviceConfig = {
       id: dbService.id,
-      providerServiceId: parseInt(dbService.providerServiceId || '5215', 10),
+      providerServiceId: parseInt(dbService.serviceId || dbService.providerServiceId || '0', 10),
       name: dbService.name,
       category: dbService.category,
-      pricePer1k: dbService.ratePer1k,
-      providerRatePer1k: dbService.costPer1k || 0.3882,
-      min: dbService.minQuantity,
-      max: dbService.maxQuantity,
-      description: 'Instant automated delivery',
+      pricePer1k: effectiveRate,
+      providerRatePer1k: effectiveCost,
+      min: effectiveMin,
+      max: effectiveMax,
+      description: 'Instant automated delivery from Khmer-SMM',
       refill: false,
     };
   }
