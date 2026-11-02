@@ -8,7 +8,7 @@ import { orderQueueDispatcher } from '../workers/dispatcher.js';
 const router = Router();
 
 const createOrderSchema = z.object({
-  serviceId: z.string().uuid(),
+  serviceId: z.string().min(1).max(100),
   link: z.string().url().max(500),
   quantity: z.number().int().positive(),
 });
@@ -25,9 +25,15 @@ router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response): 
     const { serviceId, link, quantity } = parseResult.data;
     const userId = req.user!.id;
 
-    // Fetch service details
-    const service = await prisma.service.findUnique({
-      where: { id: serviceId },
+    // Fetch service details (by database UUID, provider serviceId, or static ID)
+    const service = await prisma.service.findFirst({
+      where: {
+        OR: [
+          { id: serviceId },
+          { serviceId: serviceId },
+          { providerServiceId: serviceId },
+        ],
+      },
       include: { provider: true },
     });
 
@@ -36,16 +42,22 @@ router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response): 
       return;
     }
 
-    if (quantity < service.minQuantity || quantity > service.maxQuantity) {
+    const effectiveMin = service.min > 0 ? service.min : service.minQuantity;
+    const effectiveMax = service.max > 0 ? service.max : service.maxQuantity;
+
+    if (quantity < effectiveMin || quantity > effectiveMax) {
       res.status(400).json({
-        error: `Quantity must be between ${service.minQuantity} and ${service.maxQuantity}.`,
+        error: `Quantity must be between ${effectiveMin} and ${effectiveMax}.`,
       });
       return;
     }
 
+    const effectiveRate = service.rate > 0 ? service.rate : service.ratePer1k;
+    const effectiveCost = service.originalRate > 0 ? service.originalRate : (service.costPer1k || 0.3882);
+
     // Precise pricing calculations
-    const charge = parseFloat(((service.ratePer1k / 1000) * quantity).toFixed(4));
-    const cost = parseFloat(((service.costPer1k / 1000) * quantity).toFixed(4));
+    const charge = parseFloat(((effectiveRate / 1000) * quantity).toFixed(4));
+    const cost = parseFloat(((effectiveCost / 1000) * quantity).toFixed(4));
 
     // Sanitization of the link
     const sanitizedLink = link.trim().replace(/[<>'"\\]/g, '');
@@ -84,7 +96,7 @@ router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response): 
       const order = await tx.order.create({
         data: {
           userId,
-          serviceId,
+          serviceId: service.id,
           link: sanitizedLink,
           quantity,
           charge,

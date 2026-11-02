@@ -1,12 +1,16 @@
 import React, { useState, useMemo } from 'react';
 import {
   Search,
-  Layers,
   Zap,
   Filter,
   Sparkles,
 } from 'lucide-react';
 import { Service } from '../types';
+import {
+  PLATFORM_TABS,
+  PlatformKey,
+  serviceMatchesPlatform,
+} from '../utils/platformFilters';
 
 export interface ServicesListProps {
   services: Service[];
@@ -33,29 +37,51 @@ export const ServicesList: React.FC<ServicesListProps> = ({
   onSelectService,
 }) => {
   const [rawSearchQuery, setRawSearchQuery] = useState('');
+  const [selectedPlatform, setSelectedPlatform] = useState<PlatformKey>('All');
   const [selectedCategory, setSelectedCategory] = useState('All');
 
-  // Compute unique categories
-  const categories = useMemo(() => {
+  // Compute live counts per platform tab
+  const serviceCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: services.length };
+    for (const tab of PLATFORM_TABS) {
+      if (tab.key !== 'All') {
+        counts[tab.key] = services.filter((s) => serviceMatchesPlatform(s, tab.key)).length;
+      }
+    }
+    return counts;
+  }, [services]);
+
+  // Compute subcategories within the currently selected platform
+  const availableCategories = useMemo(() => {
     const set = new Set<string>();
     for (const s of services) {
-      if (s.category) set.add(s.category.trim());
+      if (serviceMatchesPlatform(s, selectedPlatform) && s.category) {
+        set.add(s.category.trim());
+      }
     }
     return ['All', ...Array.from(set).sort()];
-  }, [services]);
+  }, [services, selectedPlatform]);
 
   // Sanitize search query to prevent DOM XSS
   const sanitizedQuery = useMemo(() => {
     return sanitizeSearchQuery(rawSearchQuery).toLowerCase();
   }, [rawSearchQuery]);
 
-  // Filtered services
+  // Filtered services based on platform, subcategory, and sanitized search query
   const filteredServices = useMemo(() => {
     return services.filter((s) => {
-      const matchesCategory =
-        selectedCategory === 'All' || s.category === selectedCategory;
+      // 1. Match Platform
+      if (!serviceMatchesPlatform(s, selectedPlatform)) {
+        return false;
+      }
 
-      if (!sanitizedQuery) return matchesCategory;
+      // 2. Match Category
+      if (selectedCategory !== 'All' && s.category !== selectedCategory) {
+        return false;
+      }
+
+      // 3. Match Search Query
+      if (!sanitizedQuery) return true;
 
       const nameMatch = s.name.toLowerCase().includes(sanitizedQuery);
       const categoryMatch = s.category.toLowerCase().includes(sanitizedQuery);
@@ -63,9 +89,14 @@ export const ServicesList: React.FC<ServicesListProps> = ({
         String(s.serviceId || '').toLowerCase().includes(sanitizedQuery) ||
         String(s.providerServiceId || '').toLowerCase().includes(sanitizedQuery);
 
-      return matchesCategory && (nameMatch || categoryMatch || sIdMatch);
+      return nameMatch || categoryMatch || sIdMatch;
     });
-  }, [services, selectedCategory, sanitizedQuery]);
+  }, [services, selectedPlatform, selectedCategory, sanitizedQuery]);
+
+  const handlePlatformChange = (key: PlatformKey) => {
+    setSelectedPlatform(key);
+    setSelectedCategory('All');
+  };
 
   return (
     <div className="max-w-7xl mx-auto max-w-full overflow-x-hidden px-3 md:px-6 py-6 md:py-8 space-y-6">
@@ -87,6 +118,40 @@ export const ServicesList: React.FC<ServicesListProps> = ({
         </div>
       </div>
 
+      {/* Platform Filter Tabs Bar - Horizontal scrollable without scrollbars with high contrast */}
+      <div className="overflow-x-auto no-scrollbar flex gap-2 py-2 w-full">
+        {PLATFORM_TABS.map((tab) => {
+          const isActive = selectedPlatform === tab.key;
+          const count = serviceCounts[tab.key] || 0;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => handlePlatformChange(tab.key)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-2 cursor-pointer flex-shrink-0 ${
+                isActive
+                  ? 'bg-sky-600 text-white shadow-sm font-bold ring-2 ring-sky-500/20'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 shadow-xs'
+              }`}
+            >
+              <span className="text-sm">{tab.icon}</span>
+              <span>{tab.label}</span>
+              {count > 0 && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
+                    isActive
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {count.toLocaleString()}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
       {/* Filter and Search Bar */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3.5 md:p-4 rounded-xl md:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs w-full">
         {/* Search Input - Full Width on Mobile */}
@@ -98,11 +163,11 @@ export const ServicesList: React.FC<ServicesListProps> = ({
             value={rawSearchQuery}
             onChange={(e) => setRawSearchQuery(e.target.value)}
             maxLength={100}
-            className="w-full pl-10 pr-4 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-hidden focus:ring-1 focus:ring-slate-900 dark:focus:ring-white transition-all font-mono"
+            className="w-full pl-10 pr-4 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-hidden focus:ring-1 focus:ring-sky-500 transition-all font-mono"
           />
         </div>
 
-        {/* Category Dropdown Selector */}
+        {/* Subcategory Dropdown Selector */}
         <div className="flex items-center gap-2 flex-shrink-0 w-full md:w-auto">
           <Filter className="w-4 h-4 text-slate-400 flex-shrink-0" />
           <select
@@ -110,37 +175,24 @@ export const ServicesList: React.FC<ServicesListProps> = ({
             onChange={(e) => setSelectedCategory(e.target.value)}
             className="w-full md:w-auto px-3 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono focus:outline-hidden cursor-pointer"
           >
-            {categories.map((c) => (
+            {availableCategories.map((c) => (
               <option key={c} value={c} className="bg-white dark:bg-slate-900">
-                {c === 'All' ? 'All Categories' : c}
+                {c === 'All'
+                  ? selectedPlatform === 'All'
+                    ? 'All Categories'
+                    : `All ${selectedPlatform} Categories`
+                  : c}
               </option>
             ))}
           </select>
         </div>
       </div>
 
-      {/* Category Pills - Smooth horizontal scrolling without scrollbars */}
-      <div className="flex gap-2 overflow-x-auto no-scrollbar py-2 w-full">
-        {categories.slice(0, 18).map((cat) => (
-          <button
-            key={cat}
-            onClick={() => setSelectedCategory(cat)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 flex-shrink-0 ${
-              selectedCategory === cat
-                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm font-bold'
-                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5 flex-shrink-0" />
-            <span>{cat}</span>
-          </button>
-        ))}
-      </div>
-
       {/* Services Count Indicator */}
       <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-mono px-1">
         <span>
           Showing <strong className="text-slate-800 dark:text-slate-200">{filteredServices.length.toLocaleString()}</strong> of {services.length.toLocaleString()} services
+          {selectedPlatform !== 'All' && ` (${selectedPlatform})`}
         </span>
       </div>
 
@@ -214,7 +266,7 @@ export const ServicesList: React.FC<ServicesListProps> = ({
                     <td className="p-2.5 md:p-4 text-center whitespace-nowrap">
                       <button
                         onClick={() => onSelectService(service.id)}
-                        className="px-2.5 md:px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold transition-all shadow-xs inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2.5 md:px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all shadow-xs inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Zap className="w-3 h-3 fill-current" />
                         <span>Order</span>

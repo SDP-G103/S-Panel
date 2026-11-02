@@ -26,6 +26,7 @@ export function App() {
     return (localStorage.getItem('spanel_theme') as 'light' | 'dark') || 'light';
   });
   const [isRefreshingBalance, setIsRefreshingBalance] = useState<boolean>(false);
+  const [preselectedServiceId, setPreselectedServiceId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -217,7 +218,9 @@ export function App() {
           <NewOrder
             services={services}
             currentUser={currentUser}
+            initialServiceId={preselectedServiceId}
             onOrderSuccess={() => {
+              setPreselectedServiceId(undefined);
               fetchCurrentUser();
               fetchOrders();
               handleTabChange('orders');
@@ -231,7 +234,8 @@ export function App() {
           <ServicesList
             services={services}
             currency={currency}
-            onSelectService={(_serviceId) => {
+            onSelectService={(serviceId) => {
+              setPreselectedServiceId(serviceId);
               handleTabChange('new-order');
             }}
           />

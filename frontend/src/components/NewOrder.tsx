@@ -1,8 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Zap,
   Link as LinkIcon,
-  Layers,
   Calculator,
   AlertCircle,
   CheckCircle2,
@@ -14,13 +13,22 @@ import {
 import { Service, User } from '../types';
 import { SERVICES as CONFIG_SERVICES } from '../config/services';
 import { apiUrl } from '../services/api';
+import {
+  PLATFORM_TABS,
+  PlatformKey,
+  filterServicesByPlatform,
+  groupServicesByPlatform,
+  serviceMatchesPlatform,
+  getServicePlatform,
+} from '../utils/platformFilters';
 
-interface NewOrderProps {
+export interface NewOrderProps {
   services: Service[];
   currentUser: User | null;
   onOrderSuccess: () => void;
   onOpenDeposit: () => void;
   onOpenAuth: () => void;
+  initialServiceId?: string;
 }
 
 export const NewOrder: React.FC<NewOrderProps> = ({
@@ -29,8 +37,9 @@ export const NewOrder: React.FC<NewOrderProps> = ({
   onOrderSuccess,
   onOpenDeposit,
   onOpenAuth,
+  initialServiceId,
 }) => {
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [selectedPlatform, setSelectedPlatform] = useState<PlatformKey>('All');
   const [selectedServiceId, setSelectedServiceId] = useState<string>('');
   const [link, setLink] = useState<string>('');
   const [quantity, setQuantity] = useState<number | ''>('');
@@ -50,7 +59,10 @@ export const NewOrder: React.FC<NewOrderProps> = ({
 
     for (const cfg of CONFIG_SERVICES) {
       const idx = list.findIndex(
-        (s) => s.id === cfg.id || String(s.providerServiceId) === String(cfg.providerServiceId) || String(s.serviceId) === String(cfg.providerServiceId)
+        (s) =>
+          s.id === cfg.id ||
+          String(s.providerServiceId) === String(cfg.providerServiceId) ||
+          String(s.serviceId) === String(cfg.providerServiceId)
       );
       const enriched: Service = {
         id: cfg.id,
@@ -82,20 +94,46 @@ export const NewOrder: React.FC<NewOrderProps> = ({
     return list;
   }, [services]);
 
-  // Extract unique categories
-  const categories = useMemo(() => {
-    const list = Array.from(new Set(allServices.map((s) => s.category).filter(Boolean)));
-    return ['All', ...list];
+  // Compute live count of services for each platform tab
+  const serviceCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: allServices.length };
+    for (const tab of PLATFORM_TABS) {
+      if (tab.key !== 'All') {
+        counts[tab.key] = allServices.filter((s) => serviceMatchesPlatform(s, tab.key)).length;
+      }
+    }
+    return counts;
   }, [allServices]);
 
-  // Filter services by category
+  // Filter services by platform tab
   const filteredServices = useMemo(() => {
-    if (selectedCategory === 'All') return allServices;
-    return allServices.filter((s) => s.category === selectedCategory);
-  }, [allServices, selectedCategory]);
+    return filterServicesByPlatform(allServices, selectedPlatform);
+  }, [allServices, selectedPlatform]);
 
-  // Auto-select first service if none selected or category changed
-  React.useEffect(() => {
+  // Grouped services for clean dropdown when "All" is active
+  const groupedPlatformServices = useMemo(() => {
+    return groupServicesByPlatform(allServices);
+  }, [allServices]);
+
+  // Handle external service selection (e.g. from Services catalog page)
+  useEffect(() => {
+    if (initialServiceId) {
+      const match = allServices.find(
+        (s) =>
+          s.id === initialServiceId ||
+          String(s.serviceId) === String(initialServiceId) ||
+          String(s.providerServiceId) === String(initialServiceId)
+      );
+      if (match) {
+        setSelectedServiceId(match.id);
+        const platform = getServicePlatform(match);
+        setSelectedPlatform(platform);
+      }
+    }
+  }, [initialServiceId, allServices]);
+
+  // Auto-select first service of chosen platform when tab changes or current choice is invalid
+  useEffect(() => {
     if (filteredServices.length > 0) {
       const exists = filteredServices.some((s) => s.id === selectedServiceId);
       if (!exists) {
@@ -104,21 +142,38 @@ export const NewOrder: React.FC<NewOrderProps> = ({
     }
   }, [filteredServices, selectedServiceId]);
 
-  const activeService = useMemo(() => {
-    return allServices.find((s) => s.id === selectedServiceId) || allServices[0];
-  }, [allServices, selectedServiceId]);
+  // Handle manual tab switch
+  const handlePlatformChange = (platform: PlatformKey) => {
+    setSelectedPlatform(platform);
+    const platformServices = filterServicesByPlatform(allServices, platform);
+    if (platformServices.length > 0) {
+      setSelectedServiceId(platformServices[0].id);
+    }
+  };
 
-  // Dynamic Price Calculation
+  const activeService = useMemo(() => {
+    return (
+      allServices.find((s) => s.id === selectedServiceId) ||
+      filteredServices[0] ||
+      allServices[0]
+    );
+  }, [allServices, selectedServiceId, filteredServices]);
+
+  // Dynamic Price & Bounds Calculation
   const numericQuantity = typeof quantity === 'number' ? quantity : 0;
+  const ratePer1k = Number(activeService?.rate ?? activeService?.ratePer1k ?? 0);
+  const minQty = activeService ? Number(activeService.min ?? activeService.minQuantity ?? 10) : 10;
+  const maxQty = activeService ? Number(activeService.max ?? activeService.maxQuantity ?? 10000) : 10000;
+
   const totalCost = activeService
-    ? parseFloat(((activeService.ratePer1k / 1000) * numericQuantity).toFixed(4))
+    ? parseFloat(((ratePer1k / 1000) * numericQuantity).toFixed(4))
     : 0;
 
   const hasInsufficientFunds = currentUser ? currentUser.balance < totalCost : false;
   const isOutOfRange =
     activeService &&
     numericQuantity > 0 &&
-    (numericQuantity < activeService.minQuantity || numericQuantity > activeService.maxQuantity);
+    (numericQuantity < minQty || numericQuantity > maxQty);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,14 +190,19 @@ export const NewOrder: React.FC<NewOrderProps> = ({
       return;
     }
 
-    if (!link.trim() || !link.startsWith('http')) {
+    // Input sanitization & validation
+    const rawLink = link.trim();
+    if (!rawLink || (!rawLink.startsWith('http://') && !rawLink.startsWith('https://'))) {
       setErrorMsg('Please enter a valid URL (starting with http:// or https://)');
       return;
     }
 
-    if (!numericQuantity || isOutOfRange) {
+    const sanitizedLink = rawLink.replace(/[<>'"\\]/g, '').slice(0, 500);
+    const cleanQuantity = Math.floor(numericQuantity);
+
+    if (!cleanQuantity || isOutOfRange) {
       setErrorMsg(
-        `Quantity must be between ${activeService.minQuantity.toLocaleString()} and ${activeService.maxQuantity.toLocaleString()}`
+        `Quantity must be between ${minQty.toLocaleString()} and ${maxQty.toLocaleString()}`
       );
       return;
     }
@@ -156,7 +216,8 @@ export const NewOrder: React.FC<NewOrderProps> = ({
 
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch(apiUrl('/api/smm/order'), {
+      // POST to /api/orders
+      let res = await fetch(apiUrl('/api/orders'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -164,90 +225,162 @@ export const NewOrder: React.FC<NewOrderProps> = ({
         },
         body: JSON.stringify({
           serviceId: activeService.id,
-          link: link.trim(),
-          quantity: numericQuantity,
+          link: sanitizedLink,
+          quantity: cleanQuantity,
         }),
       });
 
-      const data = await res.json();
+      let data: any;
+      try {
+        data = await res.json();
+      } catch {
+        data = {};
+      }
 
+      // If /api/orders returns an error or 404, fallback to /api/smm/order
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to submit order.');
+        const fallbackRes = await fetch(apiUrl('/api/smm/order'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            serviceId: activeService.id,
+            link: sanitizedLink,
+            quantity: cleanQuantity,
+          }),
+        });
+
+        const fallbackData = await fallbackRes.json();
+        if (!fallbackRes.ok) {
+          throw new Error(fallbackData.error || data.error || 'Failed to submit order.');
+        }
+        data = fallbackData;
       }
 
       const displayOrderId = data.orderId || data.order?.id || data.order || 'SUCCESS';
-      const provId = data.providerOrderId ? ` (SMMSpeed #${data.providerOrderId})` : '';
-      setSuccessMsg(`Order #${displayOrderId.toString().slice(0, 8)}${provId} successfully placed and dispatched to SMMSpeed!`);
+      const provId = data.providerOrderId ? ` (Order #${data.providerOrderId})` : '';
+      setSuccessMsg(`Order #${displayOrderId.toString().slice(0, 8)}${provId} successfully placed and dispatched!`);
       setQuantity('');
       setLink('');
       onOrderSuccess();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(err.message || 'An error occurred while placing order.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="max-w-4xl mx-auto py-8 px-4 sm:px-6">
+    <div className="max-w-4xl mx-auto py-8 px-3 sm:px-6 max-w-full overflow-x-hidden">
       {/* Page Title & Slogan */}
-      <div className="mb-8 text-center sm:text-left">
+      <div className="mb-6 text-center sm:text-left">
         <h1 className="text-2xl sm:text-3xl font-extrabold font-heading text-slate-900 dark:text-white tracking-tight flex items-center justify-center sm:justify-start gap-2.5">
-          <Zap className="w-7 h-7 text-blue-600 dark:text-cyan-400" />
+          <Zap className="w-7 h-7 text-sky-600 dark:text-sky-400" />
           Create New Order
         </h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
           High-speed social growth automation with instant server dispatching and auto-refund guarantee.
         </p>
       </div>
 
-      {/* Category Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-4 scrollbar-none mb-6">
-        {categories.map((cat) => (
-          <button
-            key={cat}
-            onClick={() => setSelectedCategory(cat)}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-2 cursor-pointer ${
-              selectedCategory === cat
-                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm font-bold'
-                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700/60 shadow-xs'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            {cat}
-          </button>
-        ))}
+      {/* Platform Filter Tabs Bar - Mobile-Friendly with Horizontal Scroll & Solid Sky-600 Highlight */}
+      <div className="overflow-x-auto no-scrollbar flex gap-2 py-2 w-full mb-6">
+        {PLATFORM_TABS.map((tab) => {
+          const isActive = selectedPlatform === tab.key;
+          const count = serviceCounts[tab.key] || 0;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => handlePlatformChange(tab.key)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-2 cursor-pointer flex-shrink-0 ${
+                isActive
+                  ? 'bg-sky-600 text-white shadow-sm font-bold ring-2 ring-sky-500/20'
+                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 shadow-xs'
+              }`}
+            >
+              <span className="text-sm">{tab.icon}</span>
+              <span>{tab.label}</span>
+              {count > 0 && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
+                    isActive
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Form */}
         <div className="lg:col-span-2 space-y-6">
-          <form onSubmit={handleSubmit} className="glass-panel p-6 sm:p-8 space-y-6">
-            {/* Service Selection */}
+          <form onSubmit={handleSubmit} className="glass-panel p-5 sm:p-8 space-y-6">
+            {/* Dynamic Service Selection Dropdown */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2 font-mono">
-                Select Service
-              </label>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider font-mono">
+                  Select Service
+                </label>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                  {filteredServices.length} {selectedPlatform === 'All' ? 'total' : selectedPlatform} services
+                </span>
+              </div>
               <select
                 value={selectedServiceId}
                 onChange={(e) => setSelectedServiceId(e.target.value)}
-                className="w-full glass-input px-4 py-3 text-sm focus:border-slate-900 dark:focus:border-white focus:ring-1 focus:ring-slate-900 dark:focus:ring-white bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-slate-200 dark:border-slate-700 cursor-pointer"
+                className="w-full glass-input px-4 py-3 text-sm focus:border-sky-500 dark:focus:border-sky-400 focus:ring-1 focus:ring-sky-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-slate-200 dark:border-slate-700 cursor-pointer rounded-xl"
               >
-                {filteredServices.map((service) => {
-                  const rateVal = Number(service.rate ?? service.ratePer1k ?? 0);
-                  const sId = service.serviceId || service.providerServiceId || service.id.slice(0, 6);
-                  return (
-                    <option key={service.id} value={service.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
-                      [{service.category}] #{sId} {service.name} — ${rateVal.toFixed(4)}/1K
-                    </option>
-                  );
-                })}
+                {selectedPlatform === 'All' ? (
+                  groupedPlatformServices.map(({ platform, services }) => (
+                    <optgroup
+                      key={platform.key}
+                      label={`${platform.icon} ${platform.label} (${services.length})`}
+                      className="bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold"
+                    >
+                      {services.map((service) => {
+                        const rateVal = Number(service.rate ?? service.ratePer1k ?? 0);
+                        const sId = service.serviceId || service.providerServiceId || service.id.slice(0, 6);
+                        return (
+                          <option
+                            key={service.id}
+                            value={service.id}
+                            className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-normal"
+                          >
+                            [{service.category}] #{sId} {service.name} — ${rateVal.toFixed(4)}/1K
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  ))
+                ) : (
+                  filteredServices.map((service) => {
+                    const rateVal = Number(service.rate ?? service.ratePer1k ?? 0);
+                    const sId = service.serviceId || service.providerServiceId || service.id.slice(0, 6);
+                    return (
+                      <option
+                        key={service.id}
+                        value={service.id}
+                        className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                      >
+                        [{service.category}] #{sId} {service.name} — ${rateVal.toFixed(4)}/1K
+                      </option>
+                    );
+                  })
+                )}
               </select>
 
               {/* Service Details & Warning Notice */}
               {activeService && (
                 <div className="mt-3 space-y-2">
-                  {/* NO REFILL Warning Banner */}
+                  {/* Warning Notice / Badges */}
                   {(activeService.warningNotice || activeService.refill === false || activeService.id === 'fb-followers-fast') && (
                     <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-3 shadow-xs">
                       <AlertTriangle className="w-5 h-5 flex-shrink-0 text-amber-500 dark:text-amber-400 mt-0.5 animate-pulse" />
@@ -288,7 +421,7 @@ export const NewOrder: React.FC<NewOrderProps> = ({
                   placeholder="https://t.me/channel or https://instagram.com/p/..."
                   value={link}
                   onChange={(e) => setLink(e.target.value)}
-                  className="w-full glass-input pl-10 pr-4 py-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-slate-200 dark:border-slate-700"
+                  className="w-full glass-input pl-10 pr-4 py-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-slate-200 dark:border-slate-700 rounded-xl"
                 />
               </div>
             </div>
@@ -301,27 +434,27 @@ export const NewOrder: React.FC<NewOrderProps> = ({
                 </label>
                 {activeService && (
                   <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                    Min: {activeService.minQuantity.toLocaleString()} | Max: {activeService.maxQuantity.toLocaleString()}
+                    Min: {minQty.toLocaleString()} | Max: {maxQty.toLocaleString()}
                   </span>
                 )}
               </div>
               <input
                 type="number"
                 required
-                min={activeService?.minQuantity || 1}
-                max={activeService?.maxQuantity || 1000000}
-                placeholder={`Enter quantity (e.g. ${activeService?.minQuantity || 1000})`}
+                min={minQty}
+                max={maxQty}
+                placeholder={`Enter quantity (e.g. ${minQty})`}
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value === '' ? '' : parseInt(e.target.value, 10))}
-                className={`w-full glass-input px-4 py-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-slate-200 dark:border-slate-700 ${
+                className={`w-full glass-input px-4 py-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-slate-200 dark:border-slate-700 rounded-xl ${
                   isOutOfRange ? 'border-rose-500 focus:border-rose-500' : ''
                 }`}
               />
               {isOutOfRange && (
                 <p className="text-xs text-rose-500 dark:text-rose-400 mt-1.5 flex items-center gap-1 font-medium">
                   <AlertCircle className="w-3.5 h-3.5" />
-                  Quantity must be between {activeService.minQuantity.toLocaleString()} and{' '}
-                  {activeService.maxQuantity.toLocaleString()}.
+                  Quantity must be between {minQty.toLocaleString()} and{' '}
+                  {maxQty.toLocaleString()}.
                 </p>
               )}
             </div>
@@ -351,7 +484,7 @@ export const NewOrder: React.FC<NewOrderProps> = ({
             <button
               type="submit"
               disabled={loading || (typeof quantity === 'number' && isOutOfRange)}
-              className="w-full py-3.5 px-6 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-bold text-sm shadow-md disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3.5 px-6 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm shadow-md disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               {loading ? (
                 <span>Dispatching Order...</span>
@@ -369,14 +502,14 @@ export const NewOrder: React.FC<NewOrderProps> = ({
         <div className="space-y-6">
           <div className="glass-panel p-6 space-y-5">
             <h3 className="font-heading font-bold text-slate-900 dark:text-white text-base flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
-              <Calculator className="w-4 h-4 text-blue-600 dark:text-cyan-400" />
+              <Calculator className="w-4 h-4 text-sky-600 dark:text-sky-400" />
               Live Price Calculator
             </h3>
 
             <div className="space-y-3 font-mono text-sm">
               <div className="flex justify-between items-center text-slate-500 dark:text-slate-400">
                 <span>Rate per 1,000:</span>
-                <span className="text-slate-900 dark:text-white font-semibold">${activeService?.ratePer1k.toFixed(4) || '0.0000'}</span>
+                <span className="text-slate-900 dark:text-white font-semibold">${ratePer1k.toFixed(4)}</span>
               </div>
 
               <div className="flex justify-between items-center text-slate-500 dark:text-slate-400">
@@ -417,7 +550,7 @@ export const NewOrder: React.FC<NewOrderProps> = ({
                     <button
                       type="button"
                       onClick={onOpenDeposit}
-                      className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                      className="w-full py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
                     >
                       <DollarSign className="w-3.5 h-3.5" />
                       Add Funds with KHQR
@@ -431,7 +564,7 @@ export const NewOrder: React.FC<NewOrderProps> = ({
             <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-                <span>Instant API v2 automated dispatch</span>
+                <span>Instant Khmer-SMM v2 automated dispatch</span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
@@ -448,3 +581,5 @@ export const NewOrder: React.FC<NewOrderProps> = ({
     </div>
   );
 };
+
+export default NewOrder;
