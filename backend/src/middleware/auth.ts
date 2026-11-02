@@ -106,3 +106,42 @@ export const generateToken = (payload: JwtPayload): string => {
   const secret = process.env.JWT_SECRET || JWT_SECRET;
   return jwt.sign(payload, secret, { expiresIn: (process.env.JWT_EXPIRES_IN as any) || '7d' });
 };
+
+/**
+ * Middleware to enforce verified origin on state-modifying mutation routes (POST, PUT, DELETE, PATCH).
+ * Rejects requests with unverified Origin headers (Cross-Origin Exploit & CSRF Protection).
+ */
+export const verifyMutationOrigin = (req: Request, res: Response, next: NextFunction): void => {
+  const origin = req.headers.origin;
+  // Non-browser or direct server-to-server requests without Origin header proceed if authenticated
+  if (!origin) {
+    return next();
+  }
+
+  const configuredOrigins = (process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((o) => o.trim().toLowerCase())
+    .filter(Boolean);
+
+  const allowedSet = new Set([
+    ...configuredOrigins,
+    'https://s-panel-omega.vercel.app',
+    'https://s-panel.vercel.app',
+    'http://localhost:3000',
+    'http://localhost:5173',
+    'http://127.0.0.1:3000',
+    'http://127.0.0.1:5173',
+  ]);
+
+  if (!allowedSet.has(origin.toLowerCase())) {
+    res.status(403).json({
+      error: 'Access denied: Mutation request rejected from unverified origin.',
+    });
+    return;
+  }
+
+  next();
+};
+
+export const enforceVerifiedOrigin = verifyMutationOrigin;
+

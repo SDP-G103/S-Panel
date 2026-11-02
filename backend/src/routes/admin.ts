@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import prisma from '../db/prisma.js';
-import { requireAuth, requireAdmin, AuthenticatedRequest } from '../middleware/auth.js';
+import { requireAuth, requireAdmin, AuthenticatedRequest, verifyMutationOrigin } from '../middleware/auth.js';
 import { logSystemAction } from '../middleware/audit.js';
 import { runStatusSyncJob } from '../workers/dispatcher.js';
 import {
@@ -233,7 +233,7 @@ router.get('/logs', async (req: AuthenticatedRequest, res: Response): Promise<vo
 });
 
 // POST /api/admin/services/sync - Synchronize services from Khmer-SMM provider with profit margin
-router.post('/services/sync', syncServicesHandler);
+router.post('/services/sync', verifyMutationOrigin, syncServicesHandler);
 
 // POST /api/admin/sync-orders - Trigger manual status sync & refund check
 router.post('/sync-orders', async (req: AuthenticatedRequest, res: Response): Promise<void> => {

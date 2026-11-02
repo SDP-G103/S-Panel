@@ -1,21 +1,70 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import rateLimit from 'express-rate-limit';
 import prisma from '../db/prisma.js';
-import { requireAuth, requireAdmin, AuthenticatedRequest } from '../middleware/auth.js';
+import { requireAuth, requireAdmin, AuthenticatedRequest, verifyMutationOrigin } from '../middleware/auth.js';
 import { SmmClient } from '../utils/smmClient.js';
 import { logSystemAction } from '../middleware/audit.js';
 import { syncServicesHandler } from '../controllers/admin.controller.js';
+import { SERVICES, findService } from '../config/services.js';
 
 const router = Router();
 
-import { SERVICES, findService } from '../config/services.js';
+/**
+ * Rate Limiter for public catalog endpoint to prevent automated bot scraping & DoS
+ * Allows maximum 60 requests per minute per IP.
+ */
+export const servicesScrapeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many catalog requests. Please slow down and try again in 1 minute.',
+  },
+});
 
-// GET /api/services - Public/Client list of services
-router.get('/', async (req: Request, res: Response): Promise<void> => {
+/**
+ * Strict query schema to prevent SQL/NoSQL injection and unexpected query payloads
+ */
+const getServicesQuerySchema = z.object({
+  category: z.string().max(100).regex(/^[a-zA-Z0-9\s\-_()&|.+]*$/, 'Invalid category characters').optional(),
+  search: z.string().max(100).regex(/^[a-zA-Z0-9\s\-_()&|.+*#~]*$/, 'Invalid search characters').optional(),
+  limit: z.coerce.number().int().min(1).max(3000).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+});
+
+// GET /api/services - Public/Client list of services with rate limiting and strict query validation
+router.get('/', servicesScrapeLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
+    const queryValidation = getServicesQuerySchema.safeParse(req.query);
+    if (!queryValidation.success) {
+      res.status(400).json({
+        error: 'Invalid query parameters: ' + queryValidation.error.issues.map((i) => i.message).join(', '),
+      });
+      return;
+    }
+
+    const { category, search, limit, offset } = queryValidation.data;
+
+    const whereClause: any = { isActive: true };
+    if (category && category !== 'All') {
+      whereClause.category = category;
+    }
+    if (search) {
+      whereClause.OR = [
+        { name: { contains: search, mode: 'insensitive' } },
+        { category: { contains: search, mode: 'insensitive' } },
+        { serviceId: { contains: search } },
+        { providerServiceId: { contains: search } },
+      ];
+    }
+
     const rawServices = await prisma.service.findMany({
-      where: { isActive: true },
+      where: whereClause,
       orderBy: [{ category: 'asc' }, { rate: 'asc' }],
+      take: limit,
+      skip: offset,
       select: {
         id: true,
         serviceId: true,
@@ -106,7 +155,7 @@ const serviceSchema = z.object({
 });
 
 // POST /api/services/admin - Create service
-router.post('/admin', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/admin', verifyMutationOrigin, requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const data = serviceSchema.parse(req.body);
     const service = await prisma.service.create({ data });
@@ -118,7 +167,7 @@ router.post('/admin', requireAuth, requireAdmin, async (req: AuthenticatedReques
 });
 
 // PUT /api/services/admin/:id - Update service
-router.put('/admin/:id', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.put('/admin/:id', verifyMutationOrigin, requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const data = serviceSchema.partial().parse(req.body);
@@ -134,7 +183,7 @@ router.put('/admin/:id', requireAuth, requireAdmin, async (req: AuthenticatedReq
 });
 
 // DELETE /api/services/admin/:id - Delete service
-router.delete('/admin/:id', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.delete('/admin/:id', verifyMutationOrigin, requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     await prisma.service.delete({ where: { id } });
@@ -146,10 +195,10 @@ router.delete('/admin/:id', requireAuth, requireAdmin, async (req: Authenticated
 });
 
 // POST /api/services/sync - Sync services from Khmer-SMM provider with profit margin
-router.post('/sync', requireAuth, requireAdmin, syncServicesHandler);
+router.post('/sync', verifyMutationOrigin, requireAuth, requireAdmin, syncServicesHandler);
 
 // POST /api/services/sync/:providerId - Sync services from Provider API
-router.post('/sync/:providerId', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+router.post('/sync/:providerId', verifyMutationOrigin, requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { providerId } = req.params;
     const provider = await prisma.provider.findUnique({ where: { id: providerId } });
