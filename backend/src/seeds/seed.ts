@@ -48,9 +48,9 @@ async function main() {
   // 3. Seed Primary Provider
   const provider = await prisma.provider.create({
     data: {
-      name: 'SMMSpeed Global Provider',
-      apiUrl: process.env.SMM_PROVIDER_URL || 'https://smmspeed.top/api/v2',
-      apiKey: process.env.SMM_API_KEY || process.env.SMMSPEED_API_KEY || '',
+      name: 'Khmer-SMM Primary Provider',
+      apiUrl: process.env.PROVIDER_API_URL || 'https://khmer-smm.com/api/v2',
+      apiKey: process.env.PROVIDER_API_KEY || '6c7f62cd3c7f82a5d97916ad72fb6eb0',
       balance: 0.0,
       status: 'active',
     },

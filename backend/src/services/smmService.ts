@@ -36,36 +36,36 @@ export interface SmmBalanceResult {
 }
 
 /**
- * Service Layer for SMMSpeed (smmspeed.top) SMM Panel API v2
- * Base URL: https://smmspeed.top/api/v2
+ * Service Layer for Khmer-SMM (khmer-smm.com) SMM Panel API v2
+ * Base URL: https://khmer-smm.com/api/v2
  * HTTP Method: POST
  */
 export class SmmService {
-  private defaultApiUrl = 'https://smmspeed.top/api/v2';
-  private defaultApiKey = '';
+  private defaultApiUrl = 'https://khmer-smm.com/api/v2';
+  private defaultApiKey = '6c7f62cd3c7f82a5d97916ad72fb6eb0';
 
   /**
    * Helper to retrieve clean API Key from environment or fallback default
    */
   getApiKey(): string {
-    return (process.env.SMMSPEED_API_KEY || process.env.SMM_API_KEY || this.defaultApiKey).trim().replace(/^"|"$/g, '');
+    return (process.env.PROVIDER_API_KEY || process.env.SMMSPEED_API_KEY || process.env.SMM_API_KEY || this.defaultApiKey).trim().replace(/^"|"$/g, '');
   }
 
   /**
    * Helper to retrieve API URL from environment or fallback default
    */
   getApiUrl(): string {
-    return (process.env.SMMSPEED_API_URL || process.env.SMM_PROVIDER_URL || this.defaultApiUrl).trim().replace(/^"|"$/g, '');
+    return (process.env.PROVIDER_API_URL || process.env.SMMSPEED_API_URL || process.env.SMM_PROVIDER_URL || this.defaultApiUrl).trim().replace(/^"|"$/g, '');
   }
 
   /**
-   * Standard headers for SMMSpeed API requests
+   * Standard headers for SMM API requests
    */
   private getHeaders() {
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
-      'User-Agent': 'S-Panel/2.0 (SMMSpeed Integration)',
+      'User-Agent': 'S-Panel/2.0 (Khmer-SMM Integration)',
     };
   }
 
@@ -78,7 +78,7 @@ export class SmmService {
     const url = this.getApiUrl();
 
     if (!key) {
-      throw new Error('SMMSPEED_API_KEY is missing. Please configure it in your .env file.');
+      throw new Error('PROVIDER_API_KEY is missing. Please configure it in your .env file.');
     }
 
     try {
@@ -101,8 +101,8 @@ export class SmmService {
     } catch (error: any) {
       const errMsg = error.response?.data?.error || error.response?.data || error.message;
       const formattedMsg = typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg);
-      console.error('[SMMSpeed Service] getBalance error:', formattedMsg);
-      throw new Error(`Failed to fetch SMMSpeed balance: ${formattedMsg}`);
+      console.error('[Khmer-SMM Service] getBalance error:', formattedMsg);
+      throw new Error(`Failed to fetch provider balance: ${formattedMsg}`);
     }
   }
 
@@ -115,7 +115,7 @@ export class SmmService {
     const url = this.getApiUrl();
 
     if (!key) {
-      throw new Error('SMMSPEED_API_KEY is missing. Please configure it in your .env file.');
+      throw new Error('PROVIDER_API_KEY is missing. Please configure it in your .env file.');
     }
 
     try {
@@ -139,8 +139,8 @@ export class SmmService {
     } catch (error: any) {
       const errMsg = error.response?.data?.error || error.response?.data || error.message;
       const formattedMsg = typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg);
-      console.error('[SMMSpeed Service] getServices error:', formattedMsg);
-      throw new Error(`Failed to fetch SMMSpeed services: ${formattedMsg}`);
+      console.error('[Khmer-SMM Service] getServices error:', formattedMsg);
+      throw new Error(`Failed to fetch provider services: ${formattedMsg}`);
     }
   }
 
@@ -153,7 +153,7 @@ export class SmmService {
     const url = this.getApiUrl();
 
     if (!key) {
-      throw new Error('SMMSPEED_API_KEY is missing. Please configure it in your .env file.');
+      throw new Error('PROVIDER_API_KEY is missing. Please configure it in your .env file.');
     }
 
     if (!serviceId && serviceId !== 0) {
@@ -173,7 +173,7 @@ export class SmmService {
       const payload = {
         key,
         action: 'add',
-        service: String(serviceId).trim(),
+        service: isNaN(Number(serviceId)) ? String(serviceId).trim() : Number(serviceId),
         link: String(link).trim(),
         quantity: qty,
       };
@@ -189,7 +189,7 @@ export class SmmService {
       }
 
       if (!response.data || response.data.order === undefined || response.data.order === null) {
-        throw new Error('Invalid response received from SMMSpeed: No order ID returned.');
+        throw new Error('Invalid response received from provider: No order ID returned.');
       }
 
       return {
@@ -198,8 +198,8 @@ export class SmmService {
     } catch (error: any) {
       const errMsg = error.response?.data?.error || error.response?.data || error.message;
       const formattedMsg = typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg);
-      console.error('[SMMSpeed Service] addOrder error:', formattedMsg);
-      throw new Error(`SMMSpeed Order Placement Failed: ${formattedMsg}`);
+      console.error('[Khmer-SMM Service] addOrder error:', formattedMsg);
+      throw new Error(`Provider Order Placement Failed: ${formattedMsg}`);
     }
   }
 
@@ -212,7 +212,7 @@ export class SmmService {
     const url = this.getApiUrl();
 
     if (!key) {
-      throw new Error('SMMSPEED_API_KEY is missing. Please configure it in your .env file.');
+      throw new Error('PROVIDER_API_KEY is missing. Please configure it in your .env file.');
     }
 
     if (!orderId && orderId !== 0) {
@@ -223,7 +223,7 @@ export class SmmService {
       const payload = {
         key,
         action: 'status',
-        order: String(orderId).trim(),
+        order: isNaN(Number(orderId)) ? String(orderId).trim() : Number(orderId),
       };
 
       const response = await axios.post<SmmOrderStatusResult>(url, payload, {
@@ -240,8 +240,8 @@ export class SmmService {
     } catch (error: any) {
       const errMsg = error.response?.data?.error || error.response?.data || error.message;
       const formattedMsg = typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg);
-      console.error(`[SMMSpeed Service] getOrderStatus error for order ${orderId}:`, formattedMsg);
-      throw new Error(`Failed to check SMMSpeed order status: ${formattedMsg}`);
+      console.error(`[Khmer-SMM Service] getOrderStatus error for order ${orderId}:`, formattedMsg);
+      throw new Error(`Failed to check provider order status: ${formattedMsg}`);
     }
   }
 

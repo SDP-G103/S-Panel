@@ -46,7 +46,7 @@ async function resolveUser(req: Request) {
 
 /**
  * GET /api/smm/balance
- * Returns provider balance info from SMMSpeed
+ * Returns provider balance info from Khmer-SMM
  */
 router.get('/balance', async (_req: Request, res: Response): Promise<void> => {
   try {
@@ -62,7 +62,7 @@ router.get('/balance', async (_req: Request, res: Response): Promise<void> => {
     const isBadGateway = error.message.includes('Network') || error.message.includes('timeout') || error.message.includes('ECONN');
     res.status(isBadGateway ? 502 : 400).json({
       success: false,
-      error: error.message || 'Failed to retrieve SMMSpeed balance.',
+      error: error.message || 'Failed to retrieve provider balance.',
     });
   }
 });
@@ -89,7 +89,7 @@ router.get('/services', async (_req: Request, res: Response): Promise<void> => {
 
 /**
  * GET /api/smm/services/provider
- * Returns raw services catalog fetched from SMMSpeed
+ * Returns raw services catalog fetched from Khmer-SMM
  */
 router.get('/services/provider', async (_req: Request, res: Response): Promise<void> => {
   try {
@@ -104,7 +104,7 @@ router.get('/services/provider', async (_req: Request, res: Response): Promise<v
     const isBadGateway = error.message.includes('Network') || error.message.includes('timeout') || error.message.includes('ECONN');
     res.status(isBadGateway ? 502 : 400).json({
       success: false,
-      error: error.message || 'Failed to retrieve SMMSpeed services.',
+      error: error.message || 'Failed to retrieve provider services.',
     });
   }
 });

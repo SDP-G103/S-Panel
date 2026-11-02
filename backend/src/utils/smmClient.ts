@@ -5,9 +5,9 @@ export class SmmClient {
   private apiUrl: string;
   private apiKey: string;
 
-  constructor(apiUrl: string, apiKey: string) {
-    this.apiUrl = (apiUrl || '').trim();
-    this.apiKey = (apiKey || '').trim();
+  constructor(apiUrl?: string, apiKey?: string) {
+    this.apiUrl = (apiUrl || process.env.PROVIDER_API_URL || 'https://khmer-smm.com/api/v2').trim();
+    this.apiKey = (apiKey || process.env.PROVIDER_API_KEY || '').trim();
   }
 
   /**
