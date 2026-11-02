@@ -1,6 +1,6 @@
 /**
  * Centralized SMM Service Configuration for Frontend UI
- * Matches Backend SMMSpeed Provider Configuration
+ * Primary Provider: Khmer-SMM (https://khmer-smm.com/api/v2)
  */
 
 export interface SmmServiceConfig {
@@ -20,15 +20,15 @@ export interface SmmServiceConfig {
 
 export const SERVICES: SmmServiceConfig[] = [
   {
-    id: 'fb-followers-fast',
-    providerServiceId: 5215,
-    name: 'Facebook Profile/Page Followers (ល្បឿនលឿន)',
-    category: 'Facebook',
-    pricePer1k: 0.65,
-    providerRatePer1k: 0.3882,
-    min: 100,
-    max: 100000,
-    description: 'គណនី Bot ល្បឿនលឿន 50k/day ~ NO REFILL',
+    id: '16937',
+    providerServiceId: 16937,
+    name: 'Facebook - All Type Profile/Page Followers ~ Instant',
+    category: 'Facebook - Followers',
+    pricePer1k: 0.4384,
+    providerRatePer1k: 0.3812,
+    min: 10,
+    max: 1000000,
+    description: 'Facebook Profile/Page Followers ~ Global Name ~ Max 1M ~ 100k/day ~ Instant ~ NO REFILL',
     badge: 'Speed: Instant | NO REFILL',
     warningNotice: 'NO REFILL - សេវានេះមិនធានាប៉ះប៉ូវឡើងវិញពេលធ្លាក់ចុះឡើយ',
     refill: false,

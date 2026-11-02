@@ -66,31 +66,14 @@ export const NewOrder: React.FC<NewOrderProps> = ({
           String(s.providerServiceId) === String(cfg.providerServiceId) ||
           String(s.serviceId) === String(cfg.providerServiceId)
       );
-      const enriched: Service = {
-        id: cfg.id,
-        serviceId: cfg.providerServiceId,
-        category: cfg.category,
-        name: cfg.name,
-        rate: cfg.pricePer1k,
-        ratePer1k: cfg.pricePer1k,
-        originalRate: cfg.providerRatePer1k,
-        costPer1k: cfg.providerRatePer1k,
-        min: cfg.min,
-        minQuantity: cfg.min,
-        max: cfg.max,
-        maxQuantity: cfg.max,
-        isActive: true,
-        providerServiceId: cfg.providerServiceId,
-        description: cfg.description,
-        badge: cfg.badge,
-        warningNotice: cfg.warningNotice,
-        refill: cfg.refill,
-      };
-
       if (idx >= 0) {
-        list[idx] = { ...list[idx], ...enriched };
-      } else {
-        list.unshift(enriched);
+        list[idx] = {
+          ...list[idx],
+          badge: cfg.badge || list[idx].badge,
+          warningNotice: cfg.warningNotice || list[idx].warningNotice,
+          description: cfg.description || list[idx].description,
+          refill: cfg.refill ?? list[idx].refill,
+        };
       }
     }
     return list;
@@ -239,26 +222,8 @@ export const NewOrder: React.FC<NewOrderProps> = ({
         data = {};
       }
 
-      // If /api/orders returns an error or 404, fallback to /api/smm/order
       if (!res.ok) {
-        const fallbackRes = await fetch(apiUrl('/api/smm/order'), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            serviceId: activeService.id,
-            link: sanitizedLink,
-            quantity: cleanQuantity,
-          }),
-        });
-
-        const fallbackData = await fallbackRes.json();
-        if (!fallbackRes.ok) {
-          throw new Error(fallbackData.error || data.error || 'Failed to submit order.');
-        }
-        data = fallbackData;
+        throw new Error(data.error || 'Failed to submit order.');
       }
 
       const displayOrderId = data.orderId || data.order?.id || data.order || 'SUCCESS';

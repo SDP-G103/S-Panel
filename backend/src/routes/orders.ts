@@ -11,8 +11,6 @@ const router = Router();
 router.post('/', requireAuth, createOrder);
 
 
-import { syncOrderStatus } from '../services/smmService.js';
-
 // GET /api/orders - Get user's orders with filter & pagination
 router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {

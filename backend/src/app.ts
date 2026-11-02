@@ -12,8 +12,6 @@ import walletRouter from './routes/wallet.js';
 import adminRouter from './routes/admin.js';
 import ticketsRouter from './routes/tickets.js';
 import reportingRouter from './routes/reporting.js';
-import japRouter from './routes/japRoutes.js';
-import smmRouter from './routes/smmRoutes.js';
 import prisma from './db/prisma.js';
 import { orderQueueDispatcher } from './workers/dispatcher.js';
 import { verifyToken, requireAdmin } from './middleware/auth.js';
@@ -170,9 +168,6 @@ app.use('/api/admin', verifyToken, requireAdmin, adminRouter);
 
 app.use('/api/tickets', ticketsRouter);
 app.use('/api/reporting', reportingRouter);
-app.use('/api/smm', smmRouter);
-app.use('/api/smmspeed', smmRouter);
-app.use('/api/jap', japRouter);
 
 /**
  * Standard SMM API v2 Public Gateway (/api/v2)

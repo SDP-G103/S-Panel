@@ -2,7 +2,6 @@ import { Response } from 'express';
 import { z } from 'zod';
 import prisma from '../db/prisma.js';
 import { khmerSmmProvider, KhmerSmmAddResponse } from '../services/provider.js';
-import { findService } from '../config/services.js';
 import { AuthenticatedRequest } from '../middleware/auth.js';
 
 export const createOrderInputSchema = z.object({
@@ -63,7 +62,7 @@ export async function executeProtectedOrder(
   }
 
   // 3. Resolve Service strictly from database
-  let dbService = await prisma.service.findFirst({
+  const dbService = await prisma.service.findFirst({
     where: {
       OR: [
         { id: inputServiceId },
@@ -74,40 +73,39 @@ export async function executeProtectedOrder(
     include: { provider: true },
   });
 
-  // Fallback to static config if not yet in database
-  const serviceConfig = findService(inputServiceId);
-
-  if (!dbService && !serviceConfig) {
+  if (!dbService) {
     return {
       success: false,
-      error: `Service "${inputServiceId}" not found or unsupported.`,
+      error: `Service "${inputServiceId}" not found in database. Please refresh or re-sync services from Khmer-SMM.`,
     };
   }
 
   // Ensure active status
-  const isActive = dbService ? dbService.isActive : true;
-  if (!isActive) {
+  if (!dbService.isActive) {
     return {
       success: false,
-      error: 'This service is currently unavailable or inactive.',
+      error: 'This service is currently unavailable or inactive. Please choose an active service.',
     };
   }
 
+  // Ensure numericProviderServiceId strictly takes dbService.serviceId
+  const rawProviderId = dbService.serviceId ? String(dbService.serviceId).trim() : '';
+  if (!rawProviderId || isNaN(Number(rawProviderId))) {
+    return {
+      success: false,
+      error: `Service configuration error: Service "${dbService.name}" does not have a valid Khmer-SMM provider service ID. Please re-sync services in the admin dashboard.`,
+    };
+  }
+
+  const numericProviderServiceId = rawProviderId;
+
   // Determine selling rate and provider cost strictly on server
-  const ratePer1k = dbService
-    ? (dbService.rate > 0 ? dbService.rate : dbService.ratePer1k)
-    : serviceConfig!.pricePer1k;
-  const costPer1k = dbService
-    ? (dbService.originalRate > 0 ? dbService.originalRate : (dbService.costPer1k || 0.3882))
-    : (serviceConfig!.providerRatePer1k || 0.3882);
+  const ratePer1k = dbService.rate > 0 ? dbService.rate : dbService.ratePer1k;
+  const costPer1k = dbService.originalRate > 0 ? dbService.originalRate : (dbService.costPer1k || 0.3882);
 
   // Determine Min/Max bounds strictly from DB
-  const minQty = dbService
-    ? (dbService.min > 0 ? dbService.min : (dbService.minQuantity || 10))
-    : serviceConfig!.min;
-  const maxQty = dbService
-    ? (dbService.max > 0 ? dbService.max : (dbService.maxQuantity || 10000))
-    : serviceConfig!.max;
+  const minQty = dbService.min > 0 ? dbService.min : (dbService.minQuantity || 10);
+  const maxQty = dbService.max > 0 ? dbService.max : (dbService.maxQuantity || 10000);
 
   if (quantity < minQty || quantity > maxQty) {
     return {
@@ -119,58 +117,6 @@ export async function executeProtectedOrder(
   // Recalculate totalCharge strictly on the backend: (dbService.rate * quantity) / 1000
   const totalCharge = parseFloat(((ratePer1k * quantity) / 1000).toFixed(4));
   const totalCost = parseFloat(((costPer1k * quantity) / 1000).toFixed(4));
-
-  // Ensure DB service record exists with internal UUID
-  if (!dbService && serviceConfig) {
-    dbService = await prisma.service.upsert({
-      where: { id: serviceConfig.id },
-      update: {
-        name: serviceConfig.name,
-        category: serviceConfig.category,
-        rate: serviceConfig.pricePer1k,
-        ratePer1k: serviceConfig.pricePer1k,
-        originalRate: serviceConfig.providerRatePer1k || 0.3882,
-        costPer1k: serviceConfig.providerRatePer1k || 0.3882,
-        min: serviceConfig.min,
-        minQuantity: serviceConfig.min,
-        max: serviceConfig.max,
-        maxQuantity: serviceConfig.max,
-        serviceId: String(serviceConfig.providerServiceId),
-        providerServiceId: String(serviceConfig.providerServiceId),
-        isActive: true,
-      },
-      create: {
-        id: serviceConfig.id,
-        name: serviceConfig.name,
-        category: serviceConfig.category,
-        rate: serviceConfig.pricePer1k,
-        ratePer1k: serviceConfig.pricePer1k,
-        originalRate: serviceConfig.providerRatePer1k || 0.3882,
-        costPer1k: serviceConfig.providerRatePer1k || 0.3882,
-        min: serviceConfig.min,
-        minQuantity: serviceConfig.min,
-        max: serviceConfig.max,
-        maxQuantity: serviceConfig.max,
-        serviceId: String(serviceConfig.providerServiceId),
-        providerServiceId: String(serviceConfig.providerServiceId),
-        isActive: true,
-      },
-      include: { provider: true },
-    });
-  }
-
-  // Resolve Khmer-SMM original numeric service ID: MUST send String(dbService.serviceId), NEVER dbService.id
-  const numericProviderServiceId =
-    dbService!.serviceId ||
-    dbService!.providerServiceId ||
-    (serviceConfig ? String(serviceConfig.providerServiceId) : null);
-
-  if (!numericProviderServiceId) {
-    return {
-      success: false,
-      error: 'Service configuration error: Missing Khmer-SMM provider service ID.',
-    };
-  }
 
   // =========================================================================
   // ATOMIC PRISMA TRANSACTION: Check balance & Deduct balance immediately
