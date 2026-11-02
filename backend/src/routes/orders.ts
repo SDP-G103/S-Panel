@@ -3,136 +3,13 @@ import { z } from 'zod';
 import prisma from '../db/prisma.js';
 import { requireAuth, AuthenticatedRequest } from '../middleware/auth.js';
 import { logSystemAction } from '../middleware/audit.js';
-import { orderQueueDispatcher } from '../workers/dispatcher.js';
+import { createOrder } from '../controllers/order.controller.js';
 
 const router = Router();
 
-const createOrderSchema = z.object({
-  serviceId: z.string().min(1).max(100),
-  link: z.string().url().max(500),
-  quantity: z.number().int().positive(),
-});
-
 // POST /api/orders - Create a new order with atomic balance deduction (Anti-Race Condition)
-router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const parseResult = createOrderSchema.safeParse(req.body);
-    if (!parseResult.success) {
-      res.status(400).json({ error: parseResult.error.issues[0].message });
-      return;
-    }
+router.post('/', requireAuth, createOrder);
 
-    const { serviceId, link, quantity } = parseResult.data;
-    const userId = req.user!.id;
-
-    // Fetch service details (by database UUID, provider serviceId, or static ID)
-    const service = await prisma.service.findFirst({
-      where: {
-        OR: [
-          { id: serviceId },
-          { serviceId: serviceId },
-          { providerServiceId: serviceId },
-        ],
-      },
-      include: { provider: true },
-    });
-
-    if (!service || !service.isActive) {
-      res.status(404).json({ error: 'Service is currently unavailable or inactive.' });
-      return;
-    }
-
-    const effectiveMin = service.min > 0 ? service.min : service.minQuantity;
-    const effectiveMax = service.max > 0 ? service.max : service.maxQuantity;
-
-    if (quantity < effectiveMin || quantity > effectiveMax) {
-      res.status(400).json({
-        error: `Quantity must be between ${effectiveMin} and ${effectiveMax}.`,
-      });
-      return;
-    }
-
-    const effectiveRate = service.rate > 0 ? service.rate : service.ratePer1k;
-    const effectiveCost = service.originalRate > 0 ? service.originalRate : (service.costPer1k || 0.3882);
-
-    // Precise pricing calculations
-    const charge = parseFloat(((effectiveRate / 1000) * quantity).toFixed(4));
-    const cost = parseFloat(((effectiveCost / 1000) * quantity).toFixed(4));
-
-    // Sanitization of the link
-    const sanitizedLink = link.trim().replace(/[<>'"\\]/g, '');
-
-    // Transaction with Atomic Balance Check & Deduction (Protects against Negative Balance Exploits)
-    const result = await prisma.$transaction(async (tx) => {
-      // 1. Fetch current balance
-      const user = await tx.user.findUnique({
-        where: { id: userId },
-      });
-
-      if (!user) {
-        throw new Error('User not found.');
-      }
-
-      if (user.balance < charge) {
-        throw new Error(`Insufficient funds. Required: $${charge.toFixed(4)}, Available: $${user.balance.toFixed(4)}`);
-      }
-
-      // 2. Atomic balance deduction
-      const updatedUser = await tx.user.update({
-        where: { id: userId },
-        data: {
-          balance: {
-            decrement: charge,
-          },
-        },
-      });
-
-      // Double-check balance guard
-      if (updatedUser.balance < 0) {
-        throw new Error('Transaction aborted: Balance would become negative.');
-      }
-
-      // 3. Create the Order in Pending status
-      const order = await tx.order.create({
-        data: {
-          userId,
-          serviceId: service.id,
-          link: sanitizedLink,
-          quantity,
-          charge,
-          cost,
-          remains: quantity,
-          status: 'Pending',
-        },
-        include: {
-          service: {
-            select: { name: true, category: true },
-          },
-        },
-      });
-
-      return { order, remainingBalance: updatedUser.balance };
-    });
-
-    await logSystemAction(req, 'ORDER_CREATE', userId, {
-      orderId: result.order.id,
-      serviceId,
-      quantity,
-      charge,
-    });
-
-    // Push immediately to background dispatcher queue
-    orderQueueDispatcher.dispatch(result.order.id);
-
-    res.status(201).json({
-      message: 'Order placed successfully and queued for processing.',
-      order: result.order,
-      remainingBalance: result.remainingBalance,
-    });
-  } catch (err: any) {
-    res.status(400).json({ error: err.message || 'Failed to place order.' });
-  }
-});
 
 import { syncOrderStatus } from '../services/smmService.js';
 

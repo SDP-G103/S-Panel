@@ -25,10 +25,11 @@ import {
 export interface NewOrderProps {
   services: Service[];
   currentUser: User | null;
-  onOrderSuccess: () => void;
+  onOrderSuccess: (deductedCharge?: number, remainingBalance?: number) => void;
   onOpenDeposit: () => void;
   onOpenAuth: () => void;
   initialServiceId?: string;
+  onUpdateUserBalance?: (remainingBalance: number) => void;
 }
 
 export const NewOrder: React.FC<NewOrderProps> = ({
@@ -38,6 +39,7 @@ export const NewOrder: React.FC<NewOrderProps> = ({
   onOpenDeposit,
   onOpenAuth,
   initialServiceId,
+  onUpdateUserBalance,
 }) => {
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformKey>('All');
   const [selectedServiceId, setSelectedServiceId] = useState<string>('');
@@ -261,10 +263,35 @@ export const NewOrder: React.FC<NewOrderProps> = ({
 
       const displayOrderId = data.orderId || data.order?.id || data.order || 'SUCCESS';
       const provId = data.providerOrderId ? ` (Order #${data.providerOrderId})` : '';
-      setSuccessMsg(`Order #${displayOrderId.toString().slice(0, 8)}${provId} successfully placed and dispatched!`);
-      setQuantity('');
+      const deductedAmount = typeof data.charge === 'number' ? data.charge : totalCost;
+      const rawRemaining = data.remainingBalance !== undefined ? data.remainingBalance : data.newBalance;
+      const remainingBalance = typeof rawRemaining === 'number'
+        ? rawRemaining
+        : (currentUser ? Math.max(0, currentUser.balance - deductedAmount) : undefined);
+
+      // 1. Immediately update user context / state with the new remaining balance returned from backend
+      if (typeof remainingBalance === 'number') {
+        if (onUpdateUserBalance) {
+          onUpdateUserBalance(remainingBalance);
+        }
+        if (currentUser) {
+          currentUser.balance = remainingBalance;
+        }
+      }
+
+      // 2. Reset the form fields (link, quantity)
       setLink('');
-      onOrderSuccess();
+      setQuantity('');
+
+      // 3. Show a success notification stating the amount deducted and new balance
+      const balanceNotice = typeof remainingBalance === 'number'
+        ? ` • $${deductedAmount.toFixed(4)} deducted from wallet | New Balance: $${remainingBalance.toFixed(4)}`
+        : ` • $${deductedAmount.toFixed(4)} deducted from wallet`;
+
+      setSuccessMsg(`Order #${displayOrderId.toString().slice(0, 8)}${provId} successfully placed!${balanceNotice}`);
+
+      // Notify parent app
+      onOrderSuccess(deductedAmount, remainingBalance);
     } catch (err: any) {
       setErrorMsg(err.message || 'An error occurred while placing order.');
     } finally {

@@ -219,11 +219,17 @@ export function App() {
             services={services}
             currentUser={currentUser}
             initialServiceId={preselectedServiceId}
-            onOrderSuccess={() => {
+            onUpdateUserBalance={(newBalance) => {
+              setCurrentUser((prev) => (prev ? { ...prev, balance: newBalance } : null));
+            }}
+            onOrderSuccess={(_deducted, newBalance) => {
               setPreselectedServiceId(undefined);
-              fetchCurrentUser();
+              if (typeof newBalance === 'number') {
+                setCurrentUser((prev) => (prev ? { ...prev, balance: newBalance } : null));
+              } else {
+                fetchCurrentUser();
+              }
               fetchOrders();
-              handleTabChange('orders');
             }}
             onOpenDeposit={() => setIsDepositOpen(true)}
             onOpenAuth={() => setIsAuthOpen(true)}
