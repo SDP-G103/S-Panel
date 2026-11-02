@@ -116,137 +116,28 @@ class OrderQueueDispatcher {
 
 export const orderQueueDispatcher = new OrderQueueDispatcher();
 
+import { syncActiveOrdersStatus } from '../services/provider.js';
+
 /**
  * Background Status Sync & Auto-Refund Worker (Worker B)
- * Synchronizes orders in Pending or In_Progress with external providers
+ * Synchronizes active orders with Khmer-SMM provider and executes automatic refunds
  */
 export async function runStatusSyncJob(): Promise<{ synced: number; refunded: number }> {
-  let synced = 0;
-  let refunded = 0;
-
   try {
-    const activeOrders = await prisma.order.findMany({
-      where: {
-        status: { in: ['Pending', 'In_Progress'] },
-        providerOrderId: { not: null },
-      },
-      include: {
-        service: {
-          include: { provider: true },
-        },
-        user: true,
-      },
-      take: 50,
-    });
-
-    for (const order of activeOrders) {
-      if (!order.service.provider || !order.providerOrderId) continue;
-
-      const provider = order.service.provider;
-      const client = new SmmClient(provider.apiUrl, provider.apiKey);
-
-      const statusRes = await client.getStatus(order.providerOrderId);
-      if (statusRes.error) continue;
-
-      const rawStatus = (statusRes.status || '').toLowerCase();
-      const startCount = parseInt(statusRes.start_count || '0', 10) || order.startCount;
-      const remains = parseInt(statusRes.remains || '0', 10);
-
-      if (rawStatus === 'completed') {
-        await prisma.order.update({
-          where: { id: order.id },
-          data: {
-            status: 'Completed',
-            startCount,
-            remains: 0,
-          },
-        });
-        synced++;
-      } else if (rawStatus === 'canceled' || rawStatus === 'cancelled') {
-        // Auto-Refund Full Charge
-        await prisma.$transaction(async (tx) => {
-          await tx.user.update({
-            where: { id: order.userId },
-            data: { balance: { increment: order.charge } },
-          });
-
-          await tx.order.update({
-            where: { id: order.id },
-            data: {
-              status: 'Canceled',
-              remains: order.quantity,
-            },
-          });
-
-          await tx.systemLog.create({
-            data: {
-              userId: order.userId,
-              action: 'ORDER_CANCELED_AUTO_REFUND',
-              payload: JSON.stringify({
-                orderId: order.id,
-                refundAmount: order.charge,
-              }),
-            },
-          });
-        });
-        refunded++;
-      } else if (rawStatus === 'partial') {
-        // Auto-Refund Remaining Portion: (Remains / Quantity) * Charge
-        const refundAmount = parseFloat(((remains / order.quantity) * order.charge).toFixed(4));
-
-        await prisma.$transaction(async (tx) => {
-          if (refundAmount > 0) {
-            await tx.user.update({
-              where: { id: order.userId },
-              data: { balance: { increment: refundAmount } },
-            });
-          }
-
-          await tx.order.update({
-            where: { id: order.id },
-            data: {
-              status: 'Partial',
-              startCount,
-              remains,
-            },
-          });
-
-          await tx.systemLog.create({
-            data: {
-              userId: order.userId,
-              action: 'ORDER_PARTIAL_AUTO_REFUND',
-              payload: JSON.stringify({
-                orderId: order.id,
-                remains,
-                quantity: order.quantity,
-                refundAmount,
-              }),
-            },
-          });
-        });
-        refunded++;
-      } else if (rawStatus === 'in_progress' || rawStatus === 'processing' || rawStatus === 'in progress') {
-        await prisma.order.update({
-          where: { id: order.id },
-          data: {
-            status: 'In_Progress',
-            startCount,
-            remains,
-          },
-        });
-        synced++;
-      }
-    }
+    const result = await syncActiveOrdersStatus();
+    return {
+      synced: result.updatedCount,
+      refunded: result.refundedCount,
+    };
   } catch (err: any) {
-    console.error('[Status Sync Worker] Error syncing orders:', err.message);
+    console.error('[Status Sync Worker] Error syncing orders via Khmer-SMM:', err.message);
+    return { synced: 0, refunded: 0 };
   }
-
-  return { synced, refunded };
 }
 
 // Start recurring cron runner every 60 seconds
 export function initBackgroundWorkers(): void {
-  console.log('[Worker] Initializing Order Dispatcher and Status Sync Worker...');
+  console.log('[Worker] Initializing Khmer-SMM Order Status Sync Worker (60s interval)...');
   setInterval(() => {
     runStatusSyncJob().catch((err) => {
       console.error('[Worker] Recurring sync error:', err.message);

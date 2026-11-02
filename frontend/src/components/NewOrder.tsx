@@ -177,8 +177,12 @@ export const NewOrder: React.FC<NewOrderProps> = ({
 
     // Input sanitization & validation
     const rawLink = link.trim();
-    if (!rawLink || (!rawLink.startsWith('http://') && !rawLink.startsWith('https://'))) {
-      setErrorMsg('Please enter a valid URL (starting with http:// or https://)');
+    const isHttpUrl = rawLink.startsWith('http://') || rawLink.startsWith('https://');
+    const isDirectUsername = rawLink.startsWith('@') && rawLink.length >= 2;
+    const isTelegramShort = rawLink.startsWith('t.me/') || rawLink.startsWith('telegram.me/');
+
+    if (!rawLink || (!isHttpUrl && !isDirectUsername && !isTelegramShort)) {
+      setErrorMsg('Please enter a valid URL (https://...) or username (@username)');
       return;
     }
 
@@ -408,9 +412,9 @@ export const NewOrder: React.FC<NewOrderProps> = ({
                   <LinkIcon className="w-4 h-4" />
                 </div>
                 <input
-                  type="url"
+                  type="text"
                   required
-                  placeholder="https://t.me/channel or https://instagram.com/p/..."
+                  placeholder="https://... or @username (e.g. https://t.me/channel, @username)"
                   value={link}
                   onChange={(e) => setLink(e.target.value)}
                   className="w-full glass-input pl-10 pr-4 py-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-slate-200 dark:border-slate-700 rounded-xl"

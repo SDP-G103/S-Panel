@@ -29,13 +29,13 @@ export const syncPendingOrders = async () => {
 };
 
 /**
- * Initialize node-cron schedule: runs every 2 minutes
+ * Initialize node-cron schedule: runs every 1 minute for near real-time status updates & auto-refunds
  */
 export const initOrderSyncJob = (): ScheduledTask => {
-  console.log('[Order Sync Job] Initializing Khmer-SMM real-time order status sync worker (schedule: */2 * * * *)...');
+  console.log('[Order Sync Job] Initializing Khmer-SMM real-time order status sync worker (schedule: */1 * * * *)...');
 
-  // Schedule task every 2 minutes
-  const task = cron.schedule('*/2 * * * *', async () => {
+  // Schedule task every 1 minute
+  const task = cron.schedule('*/1 * * * *', async () => {
     await syncPendingOrders();
   });
 

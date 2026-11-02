@@ -1,13 +1,22 @@
 import { Response } from 'express';
 import { z } from 'zod';
 import prisma from '../db/prisma.js';
-import { khmerSmmProvider, KhmerSmmAddResponse } from '../services/provider.js';
+import {
+  khmerSmmProvider,
+  KhmerSmmAddResponse,
+  getUserFriendlyErrorMessage,
+  extractUsername,
+} from '../services/provider.js';
 import { AuthenticatedRequest } from '../middleware/auth.js';
 
 export const createOrderInputSchema = z.object({
   serviceId: z.union([z.string(), z.number()]),
   link: z.string().min(1, 'Target link is required').max(500),
   quantity: z.number().int().positive('Quantity must be a positive integer'),
+  username: z.string().max(100).optional().nullable(),
+  comments: z.string().max(5000).optional().nullable(),
+  runs: z.union([z.number(), z.string()]).optional().nullable(),
+  interval: z.union([z.number(), z.string()]).optional().nullable(),
 });
 
 export interface ProtectedOrderResult {
@@ -21,6 +30,13 @@ export interface ProtectedOrderResult {
   error?: string;
 }
 
+export interface ProtectedOrderOptions {
+  username?: string | null;
+  comments?: string | null;
+  runs?: number | string | null;
+  interval?: number | string | null;
+}
+
 /**
  * Universal Order Placement Controller
  *
@@ -28,28 +44,34 @@ export interface ProtectedOrderResult {
  *    - dbService.id: Internal database UUID
  *    - dbService.serviceId: Khmer-SMM original numeric service ID
  * 2. Recalculates totalCharge = (dbService.rate * quantity) / 1000 strictly on the server.
- * 3. Enforces min/max quantity bounds and URL format.
+ * 3. Enforces min/max quantity bounds and URL / @username format.
  * 4. Deducts balance inside atomic Prisma transaction.
- * 5. Dispatches to Khmer-SMM with URLSearchParams (key, action: 'add', service: String(dbService.serviceId), link, quantity).
+ * 5. Dispatches to Khmer-SMM with URLSearchParams & smart payload normalization (link, username, comments).
  * 6. Detailed platform console logging.
- * 7. On provider error, rolls back balance immediately with increment: totalCharge and returns HTTP 400.
+ * 7. On provider error, rolls back balance immediately with increment: totalCharge and returns user-friendly Kh/En guidance.
  */
 export async function executeProtectedOrder(
   userId: string,
   rawServiceId: string | number,
   rawLink: string,
   rawQuantity: number,
-  clientIp?: string
+  clientIp?: string,
+  options?: ProtectedOrderOptions
 ): Promise<ProtectedOrderResult> {
   const inputServiceId = String(rawServiceId).trim();
   const link = String(rawLink || '').trim();
   const quantity = parseInt(String(rawQuantity), 10);
 
-  // 1. Strict Server-Side Validation: Link format
-  if (!link || (!link.startsWith('http://') && !link.startsWith('https://'))) {
+  // 1. Universal Server-Side Validation: Link / Target format
+  // Accepts standard URLs (http/https), Telegram shortlinks (t.me), or @username handles
+  const isHttpUrl = link.startsWith('http://') || link.startsWith('https://');
+  const isDirectUsername = link.startsWith('@') && link.length >= 2;
+  const isTelegramShort = link.startsWith('t.me/') || link.startsWith('telegram.me/');
+
+  if (!link || (!isHttpUrl && !isDirectUsername && !isTelegramShort)) {
     return {
       success: false,
-      error: 'Invalid link URL. Target link must begin with http:// or https://',
+      error: 'Invalid target link. Please provide a valid URL (https://...) or username (@username).',
     };
   }
 
@@ -157,7 +179,7 @@ export async function executeProtectedOrder(
       const createdOrder = await tx.order.create({
         data: {
           userId,
-          serviceId: dbService!.id, // Internal database UUID relation
+          serviceId: dbService.id, // Internal database UUID relation
           link,
           quantity,
           charge: totalCharge,
@@ -203,18 +225,28 @@ export async function executeProtectedOrder(
   const { order, remainingBalance } = txResult;
 
   // =========================================================================
-  // STEP 5: Universal Dispatch to Khmer-SMM API v2
+  // STEP 5: Universal Dispatch to Khmer-SMM API v2 with Smart Normalization
   // =========================================================================
   let providerResponseData: KhmerSmmAddResponse | null = null;
 
   try {
+    const customUser = options?.username ? String(options.username).trim() : undefined;
+    const comments = options?.comments ? String(options.comments).trim() : undefined;
+    const runs = options?.runs ?? undefined;
+    const interval = options?.interval ?? undefined;
+
     // Send numeric serviceId (e.g. "16937"), NEVER internal UUID
-    const response = await khmerSmmProvider.addOrder(numericProviderServiceId, link, quantity);
+    const response = await khmerSmmProvider.addOrder(numericProviderServiceId, link, quantity, {
+      username: customUser,
+      comments,
+      runs,
+      interval,
+    });
     providerResponseData = response.data;
 
     // Detailed console logging for all platforms
     console.log(
-      `[Universal Dispatch] Service: ${numericProviderServiceId} (${dbService!.name}) | Link: ${link} | Qty: ${quantity} | Provider Response:`,
+      `[Universal Dispatch] Service: ${numericProviderServiceId} (${dbService.name}) | Link: ${link} | Qty: ${quantity} | Provider Response:`,
       response.data
     );
   } catch (httpError: any) {
@@ -260,9 +292,11 @@ export async function executeProtectedOrder(
       });
     });
 
+    const friendlyError = getUserFriendlyErrorMessage(errorMsg);
+
     return {
       success: false,
-      error: `Provider error: ${errorMsg}`,
+      error: friendlyError,
     };
   }
 
@@ -303,7 +337,7 @@ export async function createOrder(req: AuthenticatedRequest, res: Response): Pro
       return;
     }
 
-    const { serviceId, link, quantity } = parseResult.data;
+    const { serviceId, link, quantity, username, comments, runs, interval } = parseResult.data;
     const userId = req.user?.id || (req as any).userId;
 
     if (!userId) {
@@ -312,7 +346,12 @@ export async function createOrder(req: AuthenticatedRequest, res: Response): Pro
     }
 
     const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket?.remoteAddress;
-    const result = await executeProtectedOrder(userId, serviceId, link, quantity, clientIp);
+    const result = await executeProtectedOrder(userId, serviceId, link, quantity, clientIp, {
+      username,
+      comments,
+      runs,
+      interval,
+    });
 
     if (!result.success) {
       res.status(400).json({ error: result.error || 'Failed to place order.' });

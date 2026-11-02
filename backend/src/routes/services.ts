@@ -47,7 +47,7 @@ router.get('/', servicesScrapeLimiter, async (req: Request, res: Response): Prom
 
     const { category, search, limit, offset } = queryValidation.data;
 
-    const whereClause: any = { isActive: true };
+    const whereClause: any = { isActive: true, serviceId: { not: null } };
     if (category && category !== 'All') {
       whereClause.category = category;
     }

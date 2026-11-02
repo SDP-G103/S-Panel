@@ -17,6 +17,14 @@ export interface KhmerSmmStatusResponse {
   [key: string]: any;
 }
 
+export interface AddOrderPayloadOptions {
+  username?: string;
+  comments?: string;
+  runs?: number | string;
+  interval?: number | string;
+  [key: string]: any;
+}
+
 export interface SyncStatusResult {
   checkedCount: number;
   updatedCount: number;
@@ -33,6 +41,107 @@ export interface SyncStatusResult {
   }>;
 }
 
+/**
+ * Automatically extracts username from target link across TikTok, Instagram,
+ * Telegram, Facebook, Twitter/X, YouTube, etc.
+ */
+export function extractUsername(link: string): string | undefined {
+  if (!link || typeof link !== 'string') return undefined;
+  const trimmed = link.trim();
+
+  // 1. Direct @username input
+  if (trimmed.startsWith('@') && !trimmed.includes('/')) {
+    const directUser = trimmed.slice(1).trim();
+    return directUser || undefined;
+  }
+
+  try {
+    const cleanUrl = trimmed.replace(/^https?:\/\//i, '').replace(/^www\./i, '');
+
+    // 2. Contains @username in path: e.g. tiktok.com/@john_doe, youtube.com/@channel
+    const atMatch = cleanUrl.match(/@([a-zA-Z0-9_.-]+)/);
+    if (atMatch && atMatch[1]) {
+      return atMatch[1].replace(/[^a-zA-Z0-9_.-]/g, '');
+    }
+
+    // 3. Platform profile URL patterns
+    const platformMatch = cleanUrl.match(
+      /(?:instagram\.com|facebook\.com|tiktok\.com|twitter\.com|x\.com|t\.me|telegram\.me|threads\.net)\/([a-zA-Z0-9_.-]+)/i
+    );
+    if (platformMatch && platformMatch[1]) {
+      const candidate = platformMatch[1].replace(/^@/, '');
+      const nonUsernames = new Set([
+        'p',
+        'reel',
+        'reels',
+        'share',
+        'video',
+        'watch',
+        'stories',
+        'explore',
+        'home',
+        'login',
+        'posts',
+        'channel',
+        'joinchat',
+      ]);
+      if (!nonUsernames.has(candidate.toLowerCase())) {
+        return candidate;
+      }
+    }
+  } catch {
+    // Non-fatal parse failure
+  }
+
+  return undefined;
+}
+
+/**
+ * Normalizes user-submitted link format
+ */
+export function normalizeTargetLink(link: string, parsedUsername?: string): string {
+  if (!link || typeof link !== 'string') return '';
+  const trimmed = link.trim();
+
+  // If user only typed an @username, normalize to full URL or standard format
+  if (trimmed.startsWith('@') && !trimmed.includes('://')) {
+    return trimmed;
+  }
+
+  return trimmed;
+}
+
+/**
+ * Translates upstream Khmer-SMM error codes into clear bilingual (Khmer/English) guidance
+ */
+export function getUserFriendlyErrorMessage(rawError: string): string {
+  const err = String(rawError || '').toLowerCase().trim();
+
+  if (err.includes('incorrect service') || err.includes('service not found')) {
+    return 'លេខសម្គាល់សេវាមិនត្រឹមត្រូវ សូម Refresh ឬ Sync សេវាឡើងវិញ (Incorrect service ID. Please refresh or re-sync services).';
+  }
+  if (err.includes('missing username') || err.includes('username is required')) {
+    return 'សេវានេះទាមទារ Username សូមបញ្ជាក់ Username ឬ @name ក្នុងតំណភ្ជាប់របស់អ្នក (This service requires a username. Please check your profile link or provide @username).';
+  }
+  if (err.includes('link is invalid') || err.includes('invalid link') || err.includes('link error')) {
+    return 'តំណភ្ជាប់ (Link) មិនត្រឹមត្រូវ សូមពិនិត្យមើល URL របស់អ្នកឡើងវិញ (Invalid target link. Please ensure link is public and formatted correctly).';
+  }
+  if (err.includes('low balance') || err.includes('not enough') || err.includes('provider balance')) {
+    return 'សមតុល្យ Provider កំពុងស្ថិតក្រោមការបំពេញបន្ថែម សូមព្យាយាមម្តងទៀតនៅពេលបន្តិចទៀត (Provider temporarily refilling funds. Your balance has been fully refunded).';
+  }
+  if (err.includes('min') || err.includes('quantity is less')) {
+    return 'បរិមាណតិចជាងចំនួនកំណត់អប្បបរមា (Quantity is below minimum allowed).';
+  }
+  if (err.includes('max') || err.includes('quantity is more')) {
+    return 'បរិមាណលើសពីចំនួនកំណត់អតិបរមា (Quantity exceeds maximum allowed).';
+  }
+  if (err.includes('comments') || err.includes('custom comments')) {
+    return 'សេវានេះទាមទារមតិយោបល់ (Comments) សូមបញ្ចូល Comments របស់អ្នក (This service requires custom comments).';
+  }
+
+  return `បញ្ហាពីប្រព័ន្ធ Provider: ${rawError}. សមតុល្យត្រូវបានបង្វិលសងវិញដោយស្វ័យប្រវត្តិ (Provider error: ${rawError}. Balance automatically refunded).`;
+}
+
 export class KhmerSmmProvider {
   private defaultApiUrl = 'https://khmer-smm.com/api/v2';
   private defaultApiKey = '6c7f62cd3c7f82a5d97916ad72fb6eb0';
@@ -47,13 +156,22 @@ export class KhmerSmmProvider {
 
   /**
    * Action: 'add'
-   * Builds request body using URLSearchParams (application/x-www-form-urlencoded)
-   * MUST send service: String(numericServiceId), NEVER internal UUID
+   * Universal payload normalizer and dispatcher.
+   * Dynamically constructs URLSearchParams:
+   * - key: API key
+   * - action: 'add'
+   * - service: String(numericServiceId)
+   * - link: trimmedLink
+   * - quantity: String(quantity)
+   * - username: parsed or passed username (both link & username sent when available)
+   * - comments: optional custom comments
+   * - runs / interval: optional dripfeed parameters
    */
   async addOrder(
     numericServiceId: string | number,
     link: string,
-    quantity: number
+    quantity: number,
+    options?: AddOrderPayloadOptions
   ): Promise<{ data: KhmerSmmAddResponse }> {
     const url = this.getApiUrl();
     const key = this.getApiKey();
@@ -66,6 +184,10 @@ export class KhmerSmmProvider {
     const serviceStr = String(numericServiceId).trim();
     const qtyStr = String(Math.floor(quantity));
 
+    // Smart username extraction
+    const parsedUser = extractUsername(trimmedLink);
+    const effectiveUsername = options?.username?.trim().replace(/^@/, '') || parsedUser;
+
     const params = new URLSearchParams();
     params.append('key', key);
     params.append('action', 'add');
@@ -73,11 +195,32 @@ export class KhmerSmmProvider {
     params.append('link', trimmedLink);
     params.append('quantity', qtyStr);
 
+    // Dynamic optional parameters
+    if (effectiveUsername) {
+      params.append('username', effectiveUsername);
+    }
+
+    if (options?.comments && typeof options.comments === 'string') {
+      params.append('comments', options.comments.trim());
+    }
+
+    if (options?.runs !== undefined && options.runs !== null) {
+      params.append('runs', String(options.runs).trim());
+    }
+
+    if (options?.interval !== undefined && options.interval !== null) {
+      params.append('interval', String(options.interval).trim());
+    }
+
+    console.log(
+      `[Khmer-SMM Universal Dispatcher] Service: ${serviceStr} | Link: ${trimmedLink} | Qty: ${qtyStr} | Username: ${effectiveUsername || 'N/A'}`
+    );
+
     const response = await axios.post<KhmerSmmAddResponse>(url, params.toString(), {
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
-        'Accept': 'application/json',
-        'User-Agent': 'S-Panel/2.0 (Khmer-SMM Direct API)',
+        Accept: 'application/json',
+        'User-Agent': 'S-Panel/2.0 (Khmer-SMM Universal Dispatcher)',
       },
       timeout: 25000,
     });
@@ -100,7 +243,7 @@ export class KhmerSmmProvider {
     const response = await axios.post<KhmerSmmStatusResponse>(url, params.toString(), {
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
-        'Accept': 'application/json',
+        Accept: 'application/json',
       },
       timeout: 15000,
     });
@@ -126,7 +269,7 @@ export class KhmerSmmProvider {
     const response = await axios.post<Record<string, KhmerSmmStatusResponse>>(url, params.toString(), {
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
-        'Accept': 'application/json',
+        Accept: 'application/json',
       },
       timeout: 25000,
     });
@@ -191,7 +334,7 @@ export async function syncActiveOrdersStatus(orderIdFilter?: string): Promise<Sy
       service: true,
     },
     orderBy: { createdAt: 'desc' },
-    take: 100, // Process up to 100 orders per cycle
+    take: 100,
   });
 
   const summary: SyncStatusResult = {
@@ -251,7 +394,6 @@ export async function syncActiveOrdersStatus(orderIdFilter?: string): Promise<Sy
     const remains = statusData.remains !== undefined ? parseInt(String(statusData.remains), 10) : order.remains;
     const startCount = statusData.start_count !== undefined ? parseInt(String(statusData.start_count), 10) : order.startCount;
 
-    // Check if status changed or remains changed
     const statusChanged = newStatus !== order.status;
     const remainsChanged = !isNaN(remains) && remains !== order.remains;
 
@@ -263,7 +405,6 @@ export async function syncActiveOrdersStatus(orderIdFilter?: string): Promise<Sy
 
     // Handle Canceled / Partial automatic refunds inside atomic transaction
     if (newStatus === 'Canceled' && order.status !== 'Canceled') {
-      // Full refund if canceled by provider
       refundAmount = order.charge;
 
       await prisma.$transaction(async (tx) => {
@@ -301,7 +442,6 @@ export async function syncActiveOrdersStatus(orderIdFilter?: string): Promise<Sy
       summary.updatedCount++;
       console.log(`[Status Sync] Order #${order.id} (Provider #${provId}) CANCELED -> Refunded $${refundAmount.toFixed(4)} to user.`);
     } else if (newStatus === 'Partial' && order.status !== 'Partial') {
-      // Proportional refund for partial delivery
       const unfulfilledQty = Math.max(0, !isNaN(remains) ? remains : 0);
       if (unfulfilledQty > 0 && order.quantity > 0) {
         const unitRate = order.charge / order.quantity;
@@ -348,7 +488,6 @@ export async function syncActiveOrdersStatus(orderIdFilter?: string): Promise<Sy
       summary.updatedCount++;
       console.log(`[Status Sync] Order #${order.id} (Provider #${provId}) PARTIAL (${unfulfilledQty}/${order.quantity}) -> Refunded $${refundAmount.toFixed(4)}.`);
     } else {
-      // Standard status transition (Completed, In progress, etc.)
       await prisma.order.update({
         where: { id: order.id },
         data: {
