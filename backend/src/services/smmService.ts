@@ -63,9 +63,9 @@ export class SmmService {
    */
   private getHeaders() {
     return {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
       'Accept': 'application/json',
-      'User-Agent': 'S-Panel/2.0 (Khmer-SMM Integration)',
+      'User-Agent': 'S-Panel/2.0 (Khmer-SMM Direct API)',
     };
   }
 
@@ -82,12 +82,11 @@ export class SmmService {
     }
 
     try {
-      const payload = {
-        key,
-        action: 'balance',
-      };
+      const params = new URLSearchParams();
+      params.append('key', key);
+      params.append('action', 'balance');
 
-      const response = await axios.post<SmmBalanceResult>(url, payload, {
+      const response = await axios.post<SmmBalanceResult>(url, params.toString(), {
         headers: this.getHeaders(),
         timeout: 10000,
       });
@@ -119,14 +118,13 @@ export class SmmService {
     }
 
     try {
-      const payload = {
-        key,
-        action: 'services',
-      };
+      const params = new URLSearchParams();
+      params.append('key', key);
+      params.append('action', 'services');
 
-      const response = await axios.post<SmmServiceItem[] | { error: string }>(url, payload, {
+      const response = await axios.post<SmmServiceItem[] | { error: string }>(url, params.toString(), {
         headers: this.getHeaders(),
-        timeout: 15000,
+        timeout: 30000,
       });
 
       // Provider error response check
@@ -170,17 +168,16 @@ export class SmmService {
     }
 
     try {
-      const payload = {
-        key,
-        action: 'add',
-        service: isNaN(Number(serviceId)) ? String(serviceId).trim() : Number(serviceId),
-        link: String(link).trim(),
-        quantity: qty,
-      };
+      const params = new URLSearchParams();
+      params.append('key', key);
+      params.append('action', 'add');
+      params.append('service', String(serviceId).trim());
+      params.append('link', String(link).trim());
+      params.append('quantity', String(qty));
 
-      const response = await axios.post<{ order?: number | string; error?: string }>(url, payload, {
+      const response = await axios.post<{ order?: number | string; error?: string }>(url, params.toString(), {
         headers: this.getHeaders(),
-        timeout: 15000,
+        timeout: 25000,
       });
 
       // Provider error response check
@@ -220,15 +217,14 @@ export class SmmService {
     }
 
     try {
-      const payload = {
-        key,
-        action: 'status',
-        order: isNaN(Number(orderId)) ? String(orderId).trim() : Number(orderId),
-      };
+      const params = new URLSearchParams();
+      params.append('key', key);
+      params.append('action', 'status');
+      params.append('order', String(orderId).trim());
 
-      const response = await axios.post<SmmOrderStatusResult>(url, payload, {
+      const response = await axios.post<SmmOrderStatusResult>(url, params.toString(), {
         headers: this.getHeaders(),
-        timeout: 10000,
+        timeout: 15000,
       });
 
       // Provider error response check

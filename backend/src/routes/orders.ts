@@ -68,127 +68,18 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response): P
   }
 });
 
-// POST /api/orders/sync - Synchronize live status with SMMSpeed provider
-router.post('/sync', requireAuth, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+import { syncActiveOrdersStatus } from '../services/provider.js';
+
+// POST /api/orders/sync-status & POST /api/orders/sync - Universal Real-Time Status Synchronization
+const handleOrdersSync = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const { orderIds } = req.body || {};
+    const { orderId } = req.body || {};
 
-    const where: any = {
-      userId,
-      providerOrderId: { not: null },
-    };
+    const syncResult = await syncActiveOrdersStatus(orderId ? String(orderId) : undefined);
 
-    if (Array.isArray(orderIds) && orderIds.length > 0) {
-      where.OR = [
-        { id: { in: orderIds.map(String) } },
-        { providerOrderId: { in: orderIds.map(String) } },
-      ];
-    } else {
-      where.status = { in: ['Pending', 'In_Progress', 'Processing'] };
-    }
-
-    const ordersToSync = await prisma.order.findMany({
-      where,
-      include: { service: true },
-    });
-
-    let updatedCount = 0;
-    const syncResults: any[] = [];
-
-    for (const order of ordersToSync) {
-      if (!order.providerOrderId) continue;
-
-      try {
-        const statusData = await syncOrderStatus(order.providerOrderId);
-
-        // Normalize status to our schema
-        const newStatus = statusData.status;
-        const newRemains = statusData.remains !== undefined ? statusData.remains : order.remains;
-        const newStartCount = statusData.startCount !== undefined ? statusData.startCount : order.startCount;
-
-        // Auto-refund balance if order was Canceled or Partial
-        if (newStatus === 'Canceled' && order.status !== 'Canceled') {
-          await prisma.$transaction([
-            prisma.user.update({
-              where: { id: userId },
-              data: { balance: { increment: order.charge } },
-            }),
-            prisma.order.update({
-              where: { id: order.id },
-              data: {
-                status: 'Canceled',
-                remains: newRemains,
-                startCount: newStartCount,
-              },
-            }),
-            prisma.systemLog.create({
-              data: {
-                userId,
-                action: 'SMM_ORDER_AUTO_REFUND_CANCELED',
-                payload: JSON.stringify({
-                  orderId: order.id,
-                  providerOrderId: order.providerOrderId,
-                  refundAmount: order.charge,
-                }),
-              },
-            }),
-          ]);
-        } else if (newStatus === 'Partial' && order.status !== 'Partial' && newRemains > 0) {
-          const refundRatio = Math.min(1, newRemains / order.quantity);
-          const refundAmount = parseFloat((order.charge * refundRatio).toFixed(4));
-
-          await prisma.$transaction([
-            prisma.user.update({
-              where: { id: userId },
-              data: { balance: { increment: refundAmount } },
-            }),
-            prisma.order.update({
-              where: { id: order.id },
-              data: {
-                status: 'Partial',
-                remains: newRemains,
-                startCount: newStartCount,
-              },
-            }),
-            prisma.systemLog.create({
-              data: {
-                userId,
-                action: 'SMM_ORDER_PARTIAL_REFUND',
-                payload: JSON.stringify({
-                  orderId: order.id,
-                  providerOrderId: order.providerOrderId,
-                  remains: newRemains,
-                  refundAmount,
-                }),
-              },
-            }),
-          ]);
-        } else {
-          await prisma.order.update({
-            where: { id: order.id },
-            data: {
-              status: newStatus,
-              remains: newRemains,
-              startCount: newStartCount,
-            },
-          });
-        }
-
-        updatedCount++;
-        syncResults.push({
-          id: order.id,
-          providerOrderId: order.providerOrderId,
-          status: newStatus,
-          remains: newRemains,
-        });
-      } catch (syncErr: any) {
-        console.warn(`[Sync] Could not sync order ${order.id} (${order.providerOrderId}):`, syncErr.message);
-      }
-    }
-
-    // Fetch refreshed list
-    const refreshedOrders = await prisma.order.findMany({
+    // Fetch refreshed orders for the requesting user
+    const rawOrders = await prisma.order.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
       include: {
@@ -199,7 +90,7 @@ router.post('/sync', requireAuth, async (req: AuthenticatedRequest, res: Respons
       take: 100,
     });
 
-    const orders = refreshedOrders.map((o) => ({
+    const orders = rawOrders.map((o) => ({
       id: o.id,
       serviceName: o.service?.name || 'SMM Service',
       service: {
@@ -220,16 +111,21 @@ router.post('/sync', requireAuth, async (req: AuthenticatedRequest, res: Respons
 
     res.json({
       success: true,
-      message: `Successfully synchronized ${updatedCount} orders with SMMSpeed.`,
-      updatedCount,
-      syncResults,
+      message: `Successfully synchronized ${syncResult.updatedCount} orders with Khmer-SMM.`,
+      checkedCount: syncResult.checkedCount,
+      updatedCount: syncResult.updatedCount,
+      refundedCount: syncResult.refundedCount,
+      totalRefunded: syncResult.totalRefunded,
       orders,
     });
   } catch (err: any) {
     console.error('[Orders Sync] Error:', err);
-    res.status(500).json({ success: false, error: err.message || 'Failed to sync orders.' });
+    res.status(500).json({ success: false, error: err.message || 'Failed to sync orders with Khmer-SMM.' });
   }
-});
+};
+
+router.post('/sync-status', requireAuth, handleOrdersSync);
+router.post('/sync', requireAuth, handleOrdersSync);
 
 // POST /api/orders/:id/sync - Synchronize single order with provider
 router.post('/:id/sync', requireAuth, async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -252,18 +148,10 @@ router.post('/:id/sync', requireAuth, async (req: AuthenticatedRequest, res: Res
       return;
     }
 
-    const statusData = await syncOrderStatus(order.providerOrderId);
-    const newStatus = statusData.status;
-    const newRemains = statusData.remains !== undefined ? statusData.remains : order.remains;
-    const newStartCount = statusData.startCount !== undefined ? statusData.startCount : order.startCount;
+    await syncActiveOrdersStatus(id);
 
-    const updated = await prisma.order.update({
+    const updated = await prisma.order.findUnique({
       where: { id },
-      data: {
-        status: newStatus,
-        remains: newRemains,
-        startCount: newStartCount,
-      },
       include: {
         service: {
           select: { name: true, category: true },
@@ -273,14 +161,14 @@ router.post('/:id/sync', requireAuth, async (req: AuthenticatedRequest, res: Res
 
     res.json({
       success: true,
-      message: `Order status synchronized: ${newStatus}`,
+      message: `Order status synchronized: ${updated?.status}`,
       order: {
         ...updated,
-        serviceName: updated.service?.name,
+        serviceName: updated?.service?.name,
       },
     });
   } catch (err: any) {
-    res.status(400).json({ success: false, error: err.message || 'Failed to check order status.' });
+    res.status(500).json({ success: false, error: err.message || 'Failed to sync order.' });
   }
 });
 

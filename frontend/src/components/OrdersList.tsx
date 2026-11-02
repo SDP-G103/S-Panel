@@ -44,7 +44,7 @@ export const OrdersList: React.FC<OrdersListProps> = ({ orders, onRefresh, onCan
     { label: 'Canceled', value: 'Canceled' },
   ];
 
-  // Global Sync with SMMSpeed
+  // Global Sync with Khmer-SMM Provider
   const handleSyncAll = async () => {
     setIsSyncing(true);
     try {
@@ -200,7 +200,7 @@ export const OrdersList: React.FC<OrdersListProps> = ({ orders, onRefresh, onCan
             Order Tracking & History
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Real-time synchronization with primary SMM providers (SMMSpeed API v2) and automated logs.
+            Real-time synchronization with primary SMM providers (Khmer-SMM API v2) and automated logs.
           </p>
         </div>
         <button
@@ -377,7 +377,7 @@ export const OrdersList: React.FC<OrdersListProps> = ({ orders, onRefresh, onCan
                             disabled={syncingOrderId === order.id}
                             onClick={() => handleSyncSingle(order.id)}
                             className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
-                            title="Re-check status from SMMSpeed"
+                            title="Re-check status from Khmer-SMM"
                           >
                             <RefreshCw
                               className={`w-3.5 h-3.5 ${
@@ -458,7 +458,7 @@ export const OrdersList: React.FC<OrdersListProps> = ({ orders, onRefresh, onCan
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1">
-                <span className="text-slate-500 dark:text-slate-400 block uppercase">SMMSpeed ID</span>
+                <span className="text-slate-500 dark:text-slate-400 block uppercase">Provider Order ID</span>
                 <span className="text-blue-600 dark:text-cyan-400 font-semibold">
                   {selectedOrderDetails.providerOrderId ? `#${selectedOrderDetails.providerOrderId}` : 'Internal'}
                 </span>
