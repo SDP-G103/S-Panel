@@ -33,7 +33,7 @@ export interface SmmBalanceResponse {
 export interface JwtPayload {
   userId: string;
   email: string;
-  role: 'user' | 'admin';
+  role: string;
 }
 
 export interface KhqrPayload {

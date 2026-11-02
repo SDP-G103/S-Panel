@@ -79,13 +79,16 @@ async function runTests() {
 
   try {
     // 3.1 Valid registration WITHOUT OTP (accepts email, password, telegram)
+    // Also tests that client attempts to pass role: 'ADMIN' are strictly ignored and forced to 'USER'
     const regRes = await axios.post(`${BASE_URL}/api/auth/register`, {
       email: testEmail,
       password: testPassword,
       confirmPassword: testPassword,
       telegram: '@testauditbot',
+      role: 'ADMIN', // Privilege escalation attempt
     });
     assert(regRes.status === 201, 'User registration succeeds directly WITHOUT OTP requirement');
+    assert(regRes.data.user.role === 'USER', 'Server strictly forces role = USER (Privilege escalation blocked)');
     userToken = regRes.data.token;
     assert(Boolean(userToken), 'Secure JWT session token issued upon registration (7-day validity)');
 

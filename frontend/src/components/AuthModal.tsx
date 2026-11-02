@@ -54,9 +54,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
     }
 
     if (activeTab === 'register') {
-      const passwordRegex = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
-      if (!passwordRegex.test(password)) {
-        setErrorMsg('Password must be at least 8 characters long and contain at least one letter and one number.');
+      const strongPasswordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+      if (!strongPasswordRegex.test(password)) {
+        setErrorMsg('Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, and one number.');
         return false;
       }
 
@@ -258,7 +258,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
             </div>
             {activeTab === 'register' && (
               <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 block font-mono">
-                Min 8 characters, containing letters & numbers.
+                Min 8 characters, containing uppercase, lowercase & numbers.
               </span>
             )}
           </div>

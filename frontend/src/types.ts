@@ -2,7 +2,7 @@ export interface User {
   id: string;
   email: string;
   balance: number;
-  role: 'user' | 'admin';
+  role: 'user' | 'admin' | 'USER' | 'ADMIN' | string;
   apiKey: string;
   telegramUsername?: string | null;
   createdAt: string;

@@ -13,11 +13,15 @@ export interface AuthenticatedRequest extends Request {
 
 const JWT_SECRET = process.env.JWT_SECRET || 's-panel-ultra-secure-jwt-secret-key-32chars-min-2026';
 
-export const requireAuth = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+/**
+ * JWT Authentication Middleware (verifyToken)
+ * Strictly verifies JWT signature using process.env.JWT_SECRET and hydrates the user from DB.
+ */
+export const verifyToken = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     let token: string | undefined;
 
-    // Check Authorization header
+    // Check Authorization Bearer header
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       token = authHeader.split(' ')[1];
@@ -38,9 +42,16 @@ export const requireAuth = async (req: AuthenticatedRequest, res: Response, next
       return;
     }
 
-    const decoded = jwt.verify(token, JWT_SECRET) as JwtPayload;
-    
-    // Verify user exists in database
+    // Verify JWT cryptographic signature
+    const secret = process.env.JWT_SECRET || JWT_SECRET;
+    const decoded = jwt.verify(token, secret) as JwtPayload;
+
+    if (!decoded || !decoded.userId) {
+      res.status(401).json({ error: 'Invalid authentication token.' });
+      return;
+    }
+
+    // Verify user exists in database and fetch role
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },
       select: { id: true, email: true, role: true },
@@ -58,17 +69,40 @@ export const requireAuth = async (req: AuthenticatedRequest, res: Response, next
   }
 };
 
-export const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
-  const role = (req.user?.role || '').toUpperCase();
-  if (!req.user || role !== 'ADMIN') {
+export const requireAuth = verifyToken;
+
+/**
+ * Strict Administrator Verification Middleware (requireAdmin)
+ * Verifies that the authenticated user possesses administrative privileges.
+ * Queries the database or inspects verified user role; returns HTTP 403 Forbidden if not ADMIN.
+ */
+export const requireAdmin = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+  if (!req.user || !req.user.id) {
+    res.status(401).json({ error: 'Authentication required. No token provided.' });
+    return;
+  }
+
+  // Ensure role is strictly checked against DB to prevent token-payload privilege manipulation
+  const userInDb = await prisma.user.findUnique({
+    where: { id: req.user.id },
+    select: { role: true },
+  });
+
+  const effectiveRole = (userInDb?.role || req.user.role || '').toUpperCase();
+  if (effectiveRole !== 'ADMIN') {
     res.status(403).json({ error: 'Access denied. Administrator privileges required.' });
     return;
   }
+
   next();
 };
 
 export const isAdmin = requireAdmin;
 
+/**
+ * Sign JWT tokens with secure expiration (7 days)
+ */
 export const generateToken = (payload: JwtPayload): string => {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: (process.env.JWT_EXPIRES_IN as any) || '7d' });
+  const secret = process.env.JWT_SECRET || JWT_SECRET;
+  return jwt.sign(payload, secret, { expiresIn: (process.env.JWT_EXPIRES_IN as any) || '7d' });
 };

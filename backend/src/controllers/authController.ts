@@ -5,17 +5,23 @@ import { z } from 'zod';
 import prisma from '../db/prisma.js';
 import { generateToken } from '../middleware/auth.js';
 import { logSystemAction } from '../middleware/audit.js';
-import { validateEmailWithMx, validateEmailAddress } from '../utils/emailValidator.js';
+import { validateEmailWithMx } from '../utils/emailValidator.js';
 
-const passwordRegex = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
+// Enforce strong password complexity (min 8 chars, uppercase, lowercase, numbers)
+const strongPasswordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+
+const sanitizeInput = (val?: string | null) => (val ? val.trim().replace(/[<>'"\\]/g, '') : undefined);
 
 const registerSchema = z
   .object({
-    email: z.string().min(1, 'Email address is required'),
+    email: z.string().min(1, 'Email address is required').trim(),
     password: z
       .string()
       .min(8, 'Password must be at least 8 characters long')
-      .regex(passwordRegex, 'Password must contain at least one letter and one number'),
+      .regex(
+        strongPasswordRegex,
+        'Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, and one number'
+      ),
     confirmPassword: z.string().optional(),
     confirm_password: z.string().optional(),
     telegram: z.string().optional().nullable(),
@@ -34,7 +40,7 @@ const registerSchema = z
   );
 
 const loginSchema = z.object({
-  email: z.string().min(1, 'Email address is required'),
+  email: z.string().min(1, 'Email address is required').trim(),
   password: z.string().min(1, 'Password is required'),
 });
 
@@ -49,13 +55,12 @@ const setAuthCookie = (res: Response, token: string) => {
 };
 
 /**
- * Register a new user without OTP requirement:
- * 1. Validates strict RFC syntax & detects common typos (e.g. .con, .cor, .gmaill)
- * 2. Blocks disposable / temporary throwaway email domains
- * 3. Uses Node.js dns.promises.resolveMx(domain) to ensure domain has active MX servers
- * 4. Checks duplicate email in DB
- * 5. Enforces strong password policy (min 8 chars, letters + numbers) and hashes with bcrypt (salt rounds = 10)
- * 6. Generates 7-day JWT token
+ * Register a new user:
+ * 1. Strictly ignores any client 'role' input and forces role = 'USER' at the database level.
+ * 2. Enforces strong password complexity (min 8 chars, uppercase, lowercase, numbers) and hashes with bcrypt (rounds = 10).
+ * 3. Disallows temporary / disposable emails and verifies real domain MX records via dns.promises.resolveMx.
+ * 4. Checks duplicate email in DB.
+ * 5. Generates secure 7-day JWT token.
  */
 export const registerUser = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -66,9 +71,10 @@ export const registerUser = async (req: Request, res: Response): Promise<void> =
     }
 
     const { email, password, telegram, telegramUsername, telegram_username } = parseResult.data;
-    const finalTelegram = telegram || telegramUsername || telegram_username;
+    const finalTelegramRaw = telegram || telegramUsername || telegram_username;
+    const finalTelegram = sanitizeInput(finalTelegramRaw);
 
-    // Strict validation: RFC syntax, typo detection, disposable check, and DNS MX resolution
+    // Strict validation: RFC syntax, typo detection, disposable blocker, and DNS MX resolution
     const validation = await validateEmailWithMx(email);
     if (!validation.valid || !validation.normalizedEmail) {
       res.status(400).json({ error: validation.error || 'Invalid email address.' });
@@ -87,12 +93,13 @@ export const registerUser = async (req: Request, res: Response): Promise<void> =
     // Hash password with bcrypt salt rounds = 10
     const passwordHash = await bcrypt.hash(password, 10);
 
+    // Strictly force role = 'USER' at the database level; client inputs can NEVER set role
     const user = await prisma.user.create({
       data: {
         email: normalizedEmail,
         passwordHash,
         balance: 0.0,
-        role: 'user',
+        role: 'USER', // FORCED ROLE: Prevents privilege escalation
         apiKey: 'usr_' + uuidv4().replace(/-/g, ''),
         telegramUsername: finalTelegram ? finalTelegram.replace('@', '').trim() : null,
       },
@@ -110,7 +117,7 @@ export const registerUser = async (req: Request, res: Response): Promise<void> =
     const token = generateToken({
       userId: user.id,
       email: user.email,
-      role: user.role as 'user' | 'admin',
+      role: user.role,
     });
 
     setAuthCookie(res, token);
@@ -158,7 +165,7 @@ export const loginUser = async (req: Request, res: Response): Promise<void> => {
     const token = generateToken({
       userId: user.id,
       email: user.email,
-      role: user.role as 'user' | 'admin',
+      role: user.role,
     });
 
     setAuthCookie(res, token);
