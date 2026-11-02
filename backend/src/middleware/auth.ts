@@ -59,7 +59,8 @@ export const requireAuth = async (req: AuthenticatedRequest, res: Response, next
 };
 
 export const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
-  if (!req.user || (req.user.role || '').toLowerCase() !== 'admin') {
+  const role = (req.user?.role || '').toUpperCase();
+  if (!req.user || role !== 'ADMIN') {
     res.status(403).json({ error: 'Access denied. Administrator privileges required.' });
     return;
   }
@@ -69,5 +70,5 @@ export const requireAdmin = (req: AuthenticatedRequest, res: Response, next: Nex
 export const isAdmin = requireAdmin;
 
 export const generateToken = (payload: JwtPayload): string => {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: (process.env.JWT_EXPIRES_IN as any) || '1d' });
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: (process.env.JWT_EXPIRES_IN as any) || '7d' });
 };

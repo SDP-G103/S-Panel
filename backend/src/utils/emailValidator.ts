@@ -1,10 +1,63 @@
+import dns from 'dns';
+
 /**
- * Strict RFC Email Validation and Disposable Domain Blocklist
+ * Strict RFC Email Validation, Typo Detection, Disposable Domain Blocklist, and DNS MX Verification
  */
 
 export const RFC_EMAIL_REGEX =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
 
+// Common misspelled TLDs
+export const COMMON_TLD_TYPOS: Record<string, string> = {
+  con: 'com',
+  cor: 'com',
+  cmo: 'com',
+  cpm: 'com',
+  ocm: 'com',
+  comm: 'com',
+  coom: 'com',
+  cm: 'com',
+  om: 'com',
+  ne: 'net',
+  net1: 'net',
+  or: 'org',
+  orgg: 'org',
+  gox: 'gov',
+};
+
+// Common misspelled email domains
+export const COMMON_DOMAIN_TYPOS: Record<string, string> = {
+  'gmaill.com': 'gmail.com',
+  'gmai.com': 'gmail.com',
+  'gamil.com': 'gmail.com',
+  'gmial.com': 'gmail.com',
+  'gmaill.con': 'gmail.com',
+  'gmail.con': 'gmail.com',
+  'gmail.cor': 'gmail.com',
+  'gmai.co': 'gmail.com',
+  'gmaill.co': 'gmail.com',
+  'hotmial.com': 'hotmail.com',
+  'hotmai.com': 'hotmail.com',
+  'hotamail.com': 'hotmail.com',
+  'hotmaill.com': 'hotmail.com',
+  'hotmail.con': 'hotmail.com',
+  'yaho.com': 'yahoo.com',
+  'yahooo.com': 'yahoo.com',
+  'yaho.con': 'yahoo.com',
+  'yahoo.con': 'yahoo.com',
+  'yahou.com': 'yahoo.com',
+  'outlok.com': 'outlook.com',
+  'outloo.com': 'outlook.com',
+  'outllok.com': 'outlook.com',
+  'outlook.con': 'outlook.com',
+  'iclud.com': 'icloud.com',
+  'iclou.com': 'icloud.com',
+  'icloud.con': 'icloud.com',
+  'protonmial.com': 'proton.me',
+  'protonmai.com': 'proton.me',
+};
+
+// Curated list of throwaway / disposable domains
 export const DISPOSABLE_EMAIL_DOMAINS = new Set([
   'tempmail.com',
   'temp-mail.org',
@@ -17,6 +70,7 @@ export const DISPOSABLE_EMAIL_DOMAINS = new Set([
   'guerrillamail.net',
   'guerrillamail.org',
   'guerrillamail.biz',
+  'guerrillamail.de',
   'guerrillamailblock.com',
   'sharklasers.com',
   'grr.la',
@@ -25,6 +79,7 @@ export const DISPOSABLE_EMAIL_DOMAINS = new Set([
   'trashmail.com',
   'trashmail.net',
   'trashmail.de',
+  'trashmail.me',
   'yopmail.com',
   'yopmail.fr',
   'yopmail.net',
@@ -68,9 +123,12 @@ export const DISPOSABLE_EMAIL_DOMAINS = new Set([
   'superrito.com',
   'teleworm.us',
   'tinymesh.com',
+  'mailnesia.com',
+  'disposablemail.com',
+  'tempinbox.com',
 ]);
 
-const DISPOSABLE_KEYWORDS = [
+export const DISPOSABLE_KEYWORDS = [
   'tempmail',
   '10minutemail',
   'guerrillamail',
@@ -83,14 +141,19 @@ const DISPOSABLE_KEYWORDS = [
   'yopmail',
   'burnermail',
   'mytemp',
+  'fakeemail',
 ];
 
 export interface EmailValidationResult {
   valid: boolean;
   error?: string;
   normalizedEmail?: string;
+  domain?: string;
 }
 
+/**
+ * Synchronous syntax, typo, and disposable check
+ */
 export function validateEmailAddress(email: string): EmailValidationResult {
   if (!email || typeof email !== 'string') {
     return { valid: false, error: 'Email address is required.' };
@@ -121,7 +184,27 @@ export function validateEmailAddress(email: string): EmailValidationResult {
     return { valid: false, error: 'Email domain is incomplete or invalid.' };
   }
 
-  // Check against static disposable domain list
+  // 1. Check for common domain typos (e.g. gmaill.com, hotmial.com)
+  if (COMMON_DOMAIN_TYPOS[domain]) {
+    const suggestion = COMMON_DOMAIN_TYPOS[domain];
+    return {
+      valid: false,
+      error: `អក្ខរាវិរុទ្ធអ៊ីមែលមិនត្រឹមត្រូវ (Email domain typo detected: Did you mean @${suggestion}?)`,
+    };
+  }
+
+  // 2. Check for common TLD typos (e.g. .con, .cor, .cmo)
+  const domainParts = domain.split('.');
+  const tld = domainParts[domainParts.length - 1];
+  if (COMMON_TLD_TYPOS[tld]) {
+    const suggestedTld = COMMON_TLD_TYPOS[tld];
+    return {
+      valid: false,
+      error: `អក្ខរាវិរុទ្ធអ៊ីមែលមិនត្រឹមត្រូវ (Email domain typo detected: .${tld} is invalid, did you mean .${suggestedTld}?)`,
+    };
+  }
+
+  // 3. Check against static disposable domain list
   if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) {
     return {
       valid: false,
@@ -129,7 +212,7 @@ export function validateEmailAddress(email: string): EmailValidationResult {
     };
   }
 
-  // Check for disposable pattern keywords in domain
+  // 4. Check for disposable pattern keywords in domain
   const domainLower = domain.toLowerCase();
   for (const keyword of DISPOSABLE_KEYWORDS) {
     if (domainLower.includes(keyword)) {
@@ -140,5 +223,59 @@ export function validateEmailAddress(email: string): EmailValidationResult {
     }
   }
 
-  return { valid: true, normalizedEmail: trimmed };
+  return { valid: true, normalizedEmail: trimmed, domain };
+}
+
+/**
+ * Asynchronously verifies if domain has active MX servers using Node.js built-in dns.promises.resolveMx
+ */
+export async function verifyEmailDomainMx(domain: string): Promise<{ valid: boolean; error?: string }> {
+  try {
+    const records = await dns.promises.resolveMx(domain);
+    if (!records || records.length === 0) {
+      return {
+        valid: false,
+        error: 'អ៊ីមែលមិនត្រឹមត្រូវ ឬមិនមាន Server ទទួលសំបុត្រពិតប្រាកដឡើយ',
+      };
+    }
+
+    // Check for null MX (RFC 7505: priority 0 and exchange ".")
+    const hasValidExchange = records.some(
+      (record) => record.exchange && record.exchange.trim().length > 0 && record.exchange.trim() !== '.'
+    );
+
+    if (!hasValidExchange) {
+      return {
+        valid: false,
+        error: 'អ៊ីមែលមិនត្រឹមត្រូវ ឬមិនមាន Server ទទួលសំបុត្រពិតប្រាកដឡើយ',
+      };
+    }
+
+    return { valid: true };
+  } catch (err: any) {
+    return {
+      valid: false,
+      error: 'អ៊ីមែលមិនត្រឹមត្រូវ ឬមិនមាន Server ទទួលសំបុត្រពិតប្រាកដឡើយ',
+    };
+  }
+}
+
+/**
+ * Full email validation combining RFC syntax, typo detection, disposable blocker, and DNS MX resolution
+ */
+export async function validateEmailWithMx(email: string): Promise<EmailValidationResult> {
+  const syncCheck = validateEmailAddress(email);
+  if (!syncCheck.valid || !syncCheck.domain) {
+    return syncCheck;
+  }
+
+  const mxCheck = await verifyEmailDomainMx(syncCheck.domain);
+  if (!mxCheck.valid) {
+    return {
+      valid: false,
+      error: mxCheck.error || 'អ៊ីមែលមិនត្រឹមត្រូវ ឬមិនមាន Server ទទួលសំបុត្រពិតប្រាកដឡើយ',
+    };
+  }
+
+  return syncCheck;
 }

@@ -1,6 +1,7 @@
 /**
  * Automated Production Security & Threat Hardening Smoke Test
- * Tests OWASP defenses, rate limiting headers, RBAC security, and real database flows.
+ * Tests OWASP defenses, rate limiting (max 5/min), RBAC security, DNS MX email validation,
+ * OTP-free registration flow, and real database flows.
  */
 
 import process from 'node:process';
@@ -70,102 +71,40 @@ async function runTests() {
     assert(false, 'RBAC check', err.message);
   }
 
-  // 3. User Authentication & 6-Digit Email OTP Verification Defenses
-  console.log(`\n--- [3/6] Auditing 6-Digit Email OTP Verification & Rate Limiting ---`);
+  // 3. User Registration without OTP, Login, and RBAC
+  console.log(`\n--- [3/6] Auditing OTP-Free User Registration, Login & Session Tokens ---`);
   let userToken = '';
-  const testEmail = `sec_audit_${Date.now()}@spanel-test.com`;
-  const testPassword = 'Password123@!';
+  const testEmail = `audit_user_${Date.now()}@gmail.com`; // Real domain with valid MX
+  const testPassword = 'Password123';
 
   try {
-    // 3.1 Invalid email format rejection
-    try {
-      await axios.post(`${BASE_URL}/api/auth/send-otp`, { email: 'invalid-email-format' });
-      assert(false, 'Malformed email must be rejected by send-otp');
-    } catch (err: any) {
-      assert(err.response?.status === 400, 'Malformed email rejected with HTTP 400');
-    }
-
-    // 3.2 Disposable email domain rejection
-    try {
-      await axios.post(`${BASE_URL}/api/auth/send-otp`, { email: 'test@tempmail.com' });
-      assert(false, 'Disposable email domain must be rejected');
-    } catch (err: any) {
-      assert(err.response?.status === 400, 'Disposable email domain blocked with HTTP 400');
-    }
-
-    // 3.3 Valid 6-digit OTP dispatch
-    const otpRes = await axios.post(`${BASE_URL}/api/auth/send-otp`, {
-      email: testEmail,
-    });
-    assert(otpRes.status === 200, 'POST /api/auth/send-otp dispatches successfully');
-    assert(otpRes.data.devCode === undefined, 'Raw OTP code is strictly not leaked in API response');
-
-    // Retrieve OTP directly from PostgreSQL database via Prisma
-    const dbVerification = await prisma.emailVerification.findFirst({
-      where: { email: testEmail },
-      orderBy: { createdAt: 'desc' },
-    });
-    const validOtp = dbVerification?.otp || '';
-    assert(Boolean(validOtp && /^\d{6}$/.test(validOtp)), '6-digit OTP securely recorded in PostgreSQL database');
-
-    // 3.4 Rate limiting: Immediate second OTP request within 60s cooldown must be throttled
-    try {
-      await axios.post(`${BASE_URL}/api/auth/send-otp`, { email: testEmail });
-      assert(false, 'Immediate second OTP request must be rate-limited within 60s');
-    } catch (err: any) {
-      assert(err.response?.status === 429, 'Rate limiter blocks second OTP request within 60 seconds with HTTP 429');
-    }
-
-    // 3.5 Registration with WRONG OTP must return 400 with Khmer error notice
-    try {
-      await axios.post(`${BASE_URL}/api/auth/register`, {
-        email: testEmail,
-        password: testPassword,
-        confirmPassword: testPassword,
-        otp: '999999',
-      });
-      assert(false, 'Registration with incorrect OTP must be rejected');
-    } catch (err: any) {
-      assert(err.response?.status === 400, 'Incorrect OTP rejected with HTTP 400');
-      assert(
-        err.response?.data?.error?.includes('លេខកូដមិនត្រឹមត្រូវ'),
-        'Returns required Khmer error: លេខកូដមិនត្រឹមត្រូវ ឬផុតកំណត់ហើយ'
-      );
-    }
-
-    // 3.6 Registration with VALID 6-digit OTP
+    // 3.1 Valid registration WITHOUT OTP (accepts email, password, telegram)
     const regRes = await axios.post(`${BASE_URL}/api/auth/register`, {
       email: testEmail,
       password: testPassword,
       confirmPassword: testPassword,
-      otp: validOtp,
+      telegram: '@testauditbot',
     });
-    assert(regRes.status === 201, 'User registration succeeds with valid 6-digit OTP');
+    assert(regRes.status === 201, 'User registration succeeds directly WITHOUT OTP requirement');
     userToken = regRes.data.token;
-    assert(Boolean(userToken), 'JWT session token issued upon registration');
+    assert(Boolean(userToken), 'Secure JWT session token issued upon registration (7-day validity)');
 
-    // 3.7 Replay attack: Re-using the same OTP must fail because it was deleted
-    try {
-      await axios.post(`${BASE_URL}/api/auth/register`, {
-        email: testEmail,
-        password: testPassword,
-        confirmPassword: testPassword,
-        otp: validOtp,
-      });
-      assert(false, 'Reusing consumed OTP must fail');
-    } catch (err: any) {
-      assert(err.response?.status === 400, 'Replay attempt blocked (OTP consumed & deleted from DB)');
-    }
+    // 3.2 Login with newly registered user
+    const loginRes = await axios.post(`${BASE_URL}/api/auth/login`, {
+      email: testEmail,
+      password: testPassword,
+    });
+    assert(loginRes.status === 200, 'User login succeeds with correct credentials');
+    assert(Boolean(loginRes.data.token), 'Valid session token returned on login');
 
-    // 3.8 Requesting OTP for already-registered user must fail
-    try {
-      await axios.post(`${BASE_URL}/api/auth/send-otp`, { email: testEmail });
-      assert(false, 'Requesting OTP for registered user must fail');
-    } catch (err: any) {
-      assert(err.response?.status === 400, 'Existing registered email rejected with "Email already exists"');
-    }
+    // 3.3 Verify /api/auth/me returns registered user
+    const meRes = await axios.get(`${BASE_URL}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert(meRes.status === 200, 'Session hydration /api/auth/me succeeds');
+    assert(meRes.data.user.email === testEmail, 'Current user email matches registration');
 
-    // 3.9 Attempting privilege escalation: Regular user trying to query admin stats
+    // 3.4 Privilege escalation prevention: Regular user trying to query admin stats
     try {
       await axios.get(`${BASE_URL}/api/admin/stats`, {
         headers: { Authorization: `Bearer ${userToken}` },
@@ -175,11 +114,11 @@ async function runTests() {
       assert(err.response?.status === 403, 'Privilege escalation blocked: Regular user receives HTTP 403 Forbidden on Admin route');
     }
   } catch (err: any) {
-    assert(false, 'User Session & Privilege Escalation', err.response?.data?.error || err.message);
+    assert(false, 'User Registration & Session', err.response?.data?.error || err.message);
   }
 
-  // 4. Input Sanitization & SQL Injection / Invalid Payload Rejection
-  console.log(`\n--- [4/6] Auditing Input Sanitization & Payload Validation ---`);
+  // 4. Input Sanitization, Balance Race Condition & Deposit Guards
+  console.log(`\n--- [4/6] Auditing Input Sanitization, Balance Guards & Transactions ---`);
   let createdBillNumber = '';
   try {
     // Negative deposit amount rejection
@@ -295,6 +234,70 @@ async function runTests() {
     }
   } catch (err: any) {
     assert(false, 'SMM Gateway v2 security', err.message);
+  }
+
+  // 7. Email Validation Hardening & Anti-Brute-Force Rate Limiting (5 requests/min per IP)
+  console.log(`\n--- [7/7] Auditing Email Validation (RFC, Typo, Disposable, DNS MX) & Rate Limiting ---`);
+  try {
+    // Test Typo rejection (e.g. .con)
+    try {
+      await axios.post(`${BASE_URL}/api/auth/register`, {
+        email: 'user@gmail.con',
+        password: testPassword,
+        confirmPassword: testPassword,
+      });
+      assert(false, 'Typo email domain .con must be rejected');
+    } catch (err: any) {
+      assert(err.response?.status === 400, 'Typo email domain .con rejected with HTTP 400');
+    }
+
+    // Test Disposable domain rejection (e.g. tempmail.com)
+    try {
+      await axios.post(`${BASE_URL}/api/auth/register`, {
+        email: 'user@tempmail.com',
+        password: testPassword,
+        confirmPassword: testPassword,
+      });
+      assert(false, 'Disposable email domain must be rejected');
+    } catch (err: any) {
+      assert(err.response?.status === 400, 'Disposable email domain blocked with HTTP 400');
+    }
+
+    // Test Domain without MX servers rejection
+    try {
+      await axios.post(`${BASE_URL}/api/auth/register`, {
+        email: 'fake_bot_user@nonexistentdomain12345abcdefg.org',
+        password: testPassword,
+        confirmPassword: testPassword,
+      });
+      assert(false, 'Domain with no MX records must be rejected');
+    } catch (err: any) {
+      assert(err.response?.status === 400, 'Domain with no MX records rejected with HTTP 400');
+      assert(
+        Boolean(err.response?.data?.error?.includes('អ៊ីមែលមិនត្រឹមត្រូវ ឬមិនមាន Server ទទួលសំបុត្រពិតប្រាកដឡើយ')),
+        'Returns required Khmer notice: អ៊ីមែលមិនត្រឹមត្រូវ ឬមិនមាន Server ទទួលសំបុត្រពិតប្រាកដឡើយ'
+      );
+    }
+
+    // Test Anti-Brute Force Rate Limiting: Firing requests until 5 requests/min threshold triggers HTTP 429
+    let rateLimited = false;
+    for (let i = 0; i < 5; i++) {
+      try {
+        await axios.post(`${BASE_URL}/api/auth/register`, {
+          email: `spam_attempt_${i}@gmail.com`,
+          password: 'Password123',
+          confirmPassword: 'Password123',
+        });
+      } catch (err: any) {
+        if (err.response?.status === 429) {
+          rateLimited = true;
+          break;
+        }
+      }
+    }
+    assert(rateLimited, 'Anti-Brute Force Rate Limiter strictly triggers HTTP 429 (max 5 requests per minute per IP)');
+  } catch (err: any) {
+    assert(false, 'Email Validation & Rate Limiting Audit', err.response?.data?.error || err.message);
   }
 
   console.log(`\n======================================================`);

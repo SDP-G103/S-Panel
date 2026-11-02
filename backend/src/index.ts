@@ -80,13 +80,13 @@ const globalLimiter = rateLimit({
 });
 app.use('/api/', globalLimiter);
 
-// Auth rate limiter on /api/auth/ to prevent brute-force attacks
+// Auth rate limiter on /api/auth/register and /api/auth/login (max 5 requests per minute per IP)
 const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: process.env.NODE_ENV === 'production' ? 10 : 100, // Strict 10 in prod, 100 in dev test
+  windowMs: 60 * 1000, // 1 minute
+  max: 5, // max 5 requests per minute per IP
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many authentication attempts. Please wait 15 minutes before retrying.' },
+  message: { error: 'Too many authentication attempts from this IP. Please wait 1 minute before retrying.' },
 });
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);

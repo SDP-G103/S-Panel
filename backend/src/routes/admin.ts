@@ -105,29 +105,31 @@ const adjustBalanceSchema = z.object({
   reason: z.string().min(3),
 });
 
-// POST /api/admin/users/:id/balance - Manual balance adjustment with audit logging
+// POST /api/admin/users/:id/balance - Manual balance adjustment with audit logging & atomic transaction
 router.post('/users/:id/balance', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { amount, reason } = adjustBalanceSchema.parse(req.body);
 
-    const user = await prisma.user.findUnique({ where: { id } });
-    if (!user) {
-      res.status(404).json({ error: 'User not found' });
-      return;
-    }
+    const { user, updatedUser } = await prisma.$transaction(async (tx) => {
+      const u = await tx.user.findUnique({ where: { id } });
+      if (!u) {
+        throw new Error('User not found');
+      }
 
-    if (user.balance + amount < 0) {
-      res.status(400).json({ error: 'Cannot deduct more than user current balance.' });
-      return;
-    }
+      if (u.balance + amount < 0) {
+        throw new Error('Cannot deduct more than user current balance.');
+      }
 
-    const updatedUser = await prisma.user.update({
-      where: { id },
-      data: {
-        balance: { increment: amount },
-      },
-      select: { id: true, email: true, balance: true },
+      const updated = await tx.user.update({
+        where: { id },
+        data: {
+          balance: { increment: amount },
+        },
+        select: { id: true, email: true, balance: true },
+      });
+
+      return { user: u, updatedUser: updated };
     });
 
     await logSystemAction(req, 'ADMIN_BALANCE_ADJUSTMENT', req.user!.id, {

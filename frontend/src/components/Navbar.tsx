@@ -136,18 +136,23 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               {currentUser?.role?.toUpperCase() === 'ADMIN' && (
                 <button
+                  id="admin-header-btn"
                   onClick={() => {
                     window.history.pushState(null, '', '/admin');
                     handleNavClick('admin');
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
                     activeTab === 'admin'
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm font-bold'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                      ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                      : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800 dark:hover:bg-emerald-900/60'
                   }`}
+                  title="Admin Backoffice & Approvals"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Admin Backoffice
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Admin Backoffice</span>
+                  <span className="text-[9px] px-1 py-0.2 rounded bg-emerald-200/80 dark:bg-emerald-800 text-emerald-900 dark:text-emerald-100 font-mono font-bold">
+                    ADMIN
+                  </span>
                 </button>
               )}
             </nav>
