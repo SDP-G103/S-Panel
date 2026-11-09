@@ -3,7 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import prisma from '../db/prisma.js';
 import { requireAuth, AuthenticatedRequest } from '../middleware/auth.js';
 import { logSystemAction } from '../middleware/audit.js';
-import { registerUser, loginUser, sendVerificationCode } from '../controllers/authController.js';
+import { registerUser, loginUser, sendVerificationCode, googleLogin } from '../controllers/authController.js';
 
 const router = Router();
 
@@ -12,6 +12,9 @@ router.post('/register', registerUser);
 
 // POST /api/auth/login - User Login
 router.post('/login', loginUser);
+
+// POST /api/auth/google - Google OAuth 2.0 / One-Click Sign In
+router.post('/google', googleLogin);
 
 // Optional / backward-compatible endpoints
 router.post('/send-otp', sendVerificationCode);

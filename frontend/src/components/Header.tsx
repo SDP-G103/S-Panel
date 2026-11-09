@@ -160,7 +160,7 @@ export const Header: React.FC<HeaderProps> = ({
                 );
               })}
 
-              {/* Display 🛡️ Admin Panel when user?.role === 'ADMIN' */}
+              {/* Display Admin Panel when user?.role === 'ADMIN' */}
               {isAdmin && (
                 <button
                   id="admin-header-btn"
@@ -176,7 +176,7 @@ export const Header: React.FC<HeaderProps> = ({
                   title="Admin Dashboard & Approvals"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span>🛡️ Admin Panel</span>
+                  <span>Admin Panel</span>
                   <span className="text-[9px] px-1 py-0.2 rounded bg-emerald-200/80 dark:bg-emerald-800 text-emerald-900 dark:text-emerald-100 font-mono font-bold">
                     ADMIN
                   </span>
@@ -447,7 +447,7 @@ export const Header: React.FC<HeaderProps> = ({
               );
             })}
 
-            {/* Display 🛡️ Admin Panel when user is ADMIN */}
+            {/* Display Admin Panel when user is ADMIN */}
             {isAdmin && (
               <button
                 id="mobile-admin-drawer-btn"
@@ -463,7 +463,7 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>🛡️ Admin Panel</span>
+                  <span>Admin Panel</span>
                 </div>
                 <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-200/80 dark:bg-emerald-800 text-emerald-900 dark:text-emerald-100 font-mono font-bold">
                   ADMIN

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Lock,
   Mail,
@@ -14,8 +14,9 @@ import {
 } from 'lucide-react';
 import { User } from '../types';
 import { apiUrl } from '../services/api';
+import { GoogleLogo } from './icons/PlatformIcons';
 
-interface AuthModalProps {
+export interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAuthSuccess: (user: User, token: string) => void;
@@ -34,8 +35,111 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
   const [showPassword, setShowPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const googleBtnContainerRef = useRef<HTMLDivElement>(null);
+
+  const GOOGLE_CLIENT_ID =
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_CLIENT_ID) ||
+    '1088737291234-s-panel-oauth.apps.googleusercontent.com';
+
+  const handleGoogleCredentialResponse = async (response: { credential: string }) => {
+    if (!response?.credential) {
+      setErrorMsg('Google did not return an identity token. Please try again.');
+      return;
+    }
+
+    setGoogleLoading(true);
+    setErrorMsg(null);
+    setSuccessNotice(null);
+
+    try {
+      const res = await fetch(apiUrl('/api/auth/google'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: response.credential }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Google authentication failed.');
+      }
+
+      localStorage.setItem('token', data.token);
+      onAuthSuccess(data.user, data.token);
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'An error occurred during Google authentication.');
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    let timer: any = null;
+    const initGoogleGsi = () => {
+      if (typeof window !== 'undefined' && window.google?.accounts?.id) {
+        try {
+          window.google.accounts.id.initialize({
+            client_id: GOOGLE_CLIENT_ID,
+            callback: handleGoogleCredentialResponse,
+            auto_select: false,
+            cancel_on_tap_outside: true,
+          });
+
+          if (googleBtnContainerRef.current) {
+            window.google.accounts.id.renderButton(googleBtnContainerRef.current, {
+              type: 'standard',
+              theme: 'outline',
+              size: 'large',
+              text: activeTab === 'register' ? 'signup_with' : 'continue_with',
+              shape: 'rectangular',
+              logo_alignment: 'left',
+              width: 380,
+            });
+          }
+        } catch (e) {
+          console.warn('[Google Identity Services Init]', e);
+        }
+        return true;
+      }
+      return false;
+    };
+
+    if (!initGoogleGsi()) {
+      timer = setInterval(() => {
+        if (initGoogleGsi()) {
+          clearInterval(timer);
+        }
+      }, 250);
+    }
+
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [isOpen, activeTab]);
+
+  const handleGoogleClick = () => {
+    setErrorMsg(null);
+    if (typeof window !== 'undefined' && window.google?.accounts?.id) {
+      try {
+        window.google.accounts.id.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: handleGoogleCredentialResponse,
+          auto_select: false,
+          cancel_on_tap_outside: true,
+        });
+        window.google.accounts.id.prompt();
+      } catch (err: any) {
+        console.error('[Google Prompt Error]', err);
+      }
+    } else {
+      setErrorMsg('Google Sign-In is initializing. Please verify your connection or use email login.');
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -197,6 +301,43 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
             <span className="leading-relaxed">{successNotice}</span>
           </div>
         )}
+
+        {/* Prominent Official Google One-Click Login */}
+        <div className="space-y-3">
+          <div className="relative">
+            <button
+              type="button"
+              id="google-continue-btn"
+              onClick={handleGoogleClick}
+              disabled={loading || googleLoading}
+              className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
+            >
+              {googleLoading ? (
+                <RefreshCw className="w-4 h-4 animate-spin text-slate-500" />
+              ) : (
+                <GoogleLogo className="w-4 h-4" />
+              )}
+              <span>{activeTab === 'register' ? 'Sign up with Google' : 'Continue with Google'}</span>
+            </button>
+
+            {/* Official Google Identity Services native button anchor overlay */}
+            <div
+              ref={googleBtnContainerRef}
+              id="g_id_signin_anchor"
+              className="absolute inset-0 opacity-0 overflow-hidden cursor-pointer flex items-center justify-center pointer-events-auto"
+              title="Sign in with Google"
+            />
+          </div>
+
+          {/* Divider ("OR") between traditional email login and Google Sign-In */}
+          <div className="relative flex items-center justify-center my-3">
+            <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
+            <span className="bg-white dark:bg-[#0f172a] px-3 text-[10px] font-bold font-mono tracking-wider uppercase text-slate-400 dark:text-slate-500 relative select-none">
+              OR
+            </span>
+            <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
+          </div>
+        </div>
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -368,3 +509,5 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
     </div>
   );
 };
+
+export default AuthModal;

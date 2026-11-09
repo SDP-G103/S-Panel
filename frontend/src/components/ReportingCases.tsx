@@ -265,8 +265,9 @@ export const ReportingCases: React.FC<ReportingCasesProps> = ({
         </div>
 
         <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800/60 text-xs text-slate-600 dark:text-slate-300 leading-relaxed space-y-1">
-          <p>
-            ⚠️ មុខងារប្រមូលភស្តុតាង និងបញ្ជូនសំណុំរឿងស្វ័យប្រវត្តិកំពុងស្ថិតក្រោមការ Upgrade ទៅកាន់ប្រព័ន្ធ API កំណែថ្មី ដើម្បីអនុលោមតាមគោលការណ៍សុវត្ថិភាពរបស់ Meta។ ការបញ្ជូនពាក្យស្នើសុំថ្មីត្រូវបានផ្អាកដំណើរការជាបណ្ដោះអាសន្ន។
+          <p className="flex items-start gap-1.5">
+            <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
+            <span>មុខងារប្រមូលភស្តុតាង និងបញ្ជូនសំណុំរឿងស្វ័យប្រវត្តិកំពុងស្ថិតក្រោមការ Upgrade ទៅកាន់ប្រព័ន្ធ API កំណែថ្មី ដើម្បីអនុលោមតាមគោលការណ៍សុវត្ថិភាពរបស់ Meta។ ការបញ្ជូនពាក្យស្នើសុំថ្មីត្រូវបានផ្អាកដំណើរការជាបណ្ដោះអាសន្ន។</span>
           </p>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Automated evidence docketing and submission flows are temporarily disabled while our engineering team conducts scheduled architecture upgrades.

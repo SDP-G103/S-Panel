@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
+import { OAuth2Client } from 'google-auth-library';
 import prisma from '../db/prisma.js';
 import { generateToken } from '../middleware/auth.js';
 import { logSystemAction } from '../middleware/audit.js';
@@ -218,3 +219,110 @@ export const sendVerificationCode = async (req: Request, res: Response): Promise
 };
 
 export const sendOtp = sendVerificationCode;
+
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+
+/**
+ * POST /api/auth/google
+ * Google One-Click / OAuth 2.0 Identity Token Verification
+ * 1. Verify Google ID token using OAuth2Client.verifyIdToken() with process.env.GOOGLE_CLIENT_ID
+ * 2. Extract verified payload: email, name, sub (Google User ID)
+ * 3. Look up user by email in database:
+ *    - If exists: Issue secure system JWT token and login immediately.
+ *    - If does not exist: Create new user with email, role: 'USER', balance 0.0,
+ *      generate random secure placeholder password hash, generate apiKey, and issue system JWT.
+ * 4. Return HTTP 200 with { token, user }.
+ */
+export const googleLogin = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { credential, id_token, token } = req.body || {};
+    const rawToken = credential || id_token || token;
+
+    if (!rawToken || typeof rawToken !== 'string') {
+      res.status(400).json({ error: 'Google ID token or credential is required.' });
+      return;
+    }
+
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+
+    // Verify the Google ID token
+    let ticket;
+    try {
+      ticket = await googleClient.verifyIdToken({
+        idToken: rawToken,
+        audience: clientId || undefined,
+      });
+    } catch (verifyErr: any) {
+      console.error('[Google verifyIdToken Error]', verifyErr?.message);
+      res.status(401).json({ error: 'Google authentication failed: ' + (verifyErr?.message || 'Invalid or expired ID token') });
+      return;
+    }
+
+    const payload = ticket.getPayload();
+    if (!payload || !payload.email) {
+      res.status(400).json({ error: 'Failed to extract verified email from Google identity token.' });
+      return;
+    }
+
+    const email = payload.email.toLowerCase().trim();
+    const name = payload.name;
+    const sub = payload.sub; // Google User ID
+
+    // Look up the user in database by email
+    let user = await prisma.user.findUnique({
+      where: { email },
+    });
+
+    let isNewUser = false;
+    if (!user) {
+      // User does not exist: create user with role 'USER', balance 0.0, random password hash, apiKey
+      const placeholderPassword = uuidv4() + uuidv4();
+      const passwordHash = await bcrypt.hash(placeholderPassword, 10);
+      const apiKey = 'usr_' + uuidv4().replace(/-/g, '');
+
+      user = await prisma.user.create({
+        data: {
+          email,
+          passwordHash,
+          role: 'USER',
+          balance: 0.0,
+          apiKey,
+        },
+      });
+      isNewUser = true;
+    }
+
+    // Issue our secure system JWT token
+    const systemToken = generateToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+    });
+
+    setAuthCookie(res, systemToken);
+    await logSystemAction(req, isNewUser ? 'USER_REGISTER_GOOGLE' : 'USER_LOGIN_GOOGLE', user.id, {
+      email: user.email,
+      googleSub: sub,
+      name,
+    });
+
+    res.status(200).json({
+      message: 'Google login successful',
+      token: systemToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        balance: user.balance,
+        role: user.role,
+        apiKey: user.apiKey,
+        telegramUsername: user.telegramUsername,
+        createdAt: user.createdAt,
+      },
+    });
+  } catch (err: any) {
+    console.error('[Google Auth Error]', err);
+    res.status(500).json({ error: err.message || 'Internal server error during Google authentication' });
+  }
+};
+
+export const googleAuth = googleLogin;

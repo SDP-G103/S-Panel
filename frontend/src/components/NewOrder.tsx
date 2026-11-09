@@ -21,6 +21,7 @@ import {
   serviceMatchesPlatform,
   getServicePlatform,
 } from '../utils/platformFilters';
+import { renderPlatformIcon } from './icons/PlatformIcons';
 
 export interface NewOrderProps {
   services: Service[];
@@ -297,7 +298,9 @@ export const NewOrder: React.FC<NewOrderProps> = ({
                   : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 shadow-xs'
               }`}
             >
-              <span className="text-sm">{tab.icon}</span>
+              <span className="flex items-center justify-center">
+                {renderPlatformIcon(tab.key, 'w-4 h-4')}
+              </span>
               <span>{tab.label}</span>
               {count > 0 && (
                 <span
@@ -338,7 +341,7 @@ export const NewOrder: React.FC<NewOrderProps> = ({
                   groupedPlatformServices.map(({ platform, services }) => (
                     <optgroup
                       key={platform.key}
-                      label={`${platform.icon} ${platform.label} (${services.length})`}
+                      label={`${platform.label} (${services.length})`}
                       className="bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold"
                     >
                       {services.map((service) => {

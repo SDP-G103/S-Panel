@@ -161,25 +161,25 @@ export const AdminDashboard: React.FC = () => {
       const data = await res.json();
       if (res.ok && data.success) {
         const msg = data.message || `Successfully synchronized ${data.count} services from Khmer-SMM!`;
-        setSyncNotice(`✅ ${msg}`);
-        alert(`✅ ${msg}`);
+        setSyncNotice(msg);
+        alert(msg);
         // Reload services list
         const servRes = await fetch(apiUrl('/api/services/admin'), {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (servRes.ok) {
-          const s = await servRes.json();
-          setServices(s.services || []);
+          const servData = await servRes.json();
+          setServices(servData.services || []);
         }
       } else {
         const errMsg = data.error || 'Failed to synchronize services from Khmer-SMM provider';
-        setSyncNotice(`❌ ${errMsg}`);
-        alert(`❌ Sync failed: ${errMsg}`);
+        setSyncNotice(errMsg);
+        alert(`Sync failed: ${errMsg}`);
       }
     } catch (err: any) {
       const errorText = `Network error: ${err.message}`;
-      setSyncNotice(`❌ ${errorText}`);
-      alert(`❌ ${errorText}`);
+      setSyncNotice(errorText);
+      alert(errorText);
     } finally {
       setIsSyncingServices(false);
     }
@@ -1161,7 +1161,7 @@ export const AdminDashboard: React.FC = () => {
                             ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30'
                             : 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20'
                         }`}>
-                          {u.role?.toUpperCase() === 'ADMIN' ? '🛡️ ADMIN' : 'USER'}
+                          {u.role?.toUpperCase() === 'ADMIN' ? 'ADMIN' : 'USER'}
                         </span>
                         <select
                           disabled={updatingRoleId === u.id}
@@ -1302,7 +1302,7 @@ export const AdminDashboard: React.FC = () => {
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isSyncingServices ? 'animate-spin' : ''}`} />
                   <span>
-                    {isSyncingServices ? 'Synchronizing Catalog...' : '🔄 Sync Services from Khmer-SMM'}
+                    {isSyncingServices ? 'Synchronizing Catalog...' : 'Sync Services from Khmer-SMM'}
                   </span>
                 </button>
               </div>

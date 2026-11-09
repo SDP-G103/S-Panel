@@ -18,6 +18,8 @@ import {
   Eye,
   X,
   Download,
+  Info,
+  Landmark,
 } from 'lucide-react';
 import { Transaction } from '../types';
 import { apiUrl } from '../services/api';
@@ -613,7 +615,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                         {/* ACLEDA Bank Top Brand Banner */}
                         <div className="bg-[#0b2149] text-white px-5 py-3.5 flex items-center justify-between border-b border-[#081836]">
                           <div className="flex items-center gap-2">
-                            <span className="text-amber-400 text-xl font-serif">🦅</span>
+                            <Landmark className="w-5 h-5 text-amber-400" />
                             <div className="text-left">
                               <div className="text-xs font-black tracking-wide font-heading text-white">
                                 អេស៊ីលីដា ACLEDA BANK
@@ -893,8 +895,9 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 leading-relaxed space-y-1.5">
-                  <p className="font-semibold text-slate-900 dark:text-white">
-                    ℹ️ ការទូទាត់តាមរយៈរូបិយប័ណ្ណគ្រីបតូ USDT (Tron TRC-20) កំពុងស្ថិតក្នុងការតភ្ជាប់ប្រព័ន្ធ On-Chain Node ស្វ័យប្រវត្តិ។
+                  <p className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Info className="w-4 h-4 text-sky-500 flex-shrink-0" />
+                    <span>ការទូទាត់តាមរយៈរូបិយប័ណ្ណគ្រីបតូ USDT (Tron TRC-20) កំពុងស្ថិតក្នុងការតភ្ជាប់ប្រព័ន្ធ On-Chain Node ស្វ័យប្រវត្តិ។</span>
                   </p>
                   <p className="text-slate-500 dark:text-slate-400 text-[11px]">
                     ដើម្បីការពារការបាត់បង់ ឬការយឺតយ៉ាវនៃប្រតិបត្តិការ ការផ្ទេរប្រាក់ និងការចម្លងអាសយដ្ឋាន (Direct copy/transfer) ត្រូវបានបិទដំណើរការជាបណ្ដោះអាសន្ន។ សូមប្រើប្រាស់ការទូទាត់តាមរយៈ <strong>Bakong KHQR (USD / KHR)</strong> ដើម្បីទទួលបានការបញ្ចូលទឹកប្រាក់ភ្លាមៗ។
@@ -1030,7 +1033,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-slate-950/80">
               <div className="flex items-center gap-2">
-                <span className="text-amber-400 font-serif">🦅</span>
+                <Landmark className="w-4 h-4 text-amber-400" />
                 <div>
                   <h3 className="text-xs font-bold text-white font-heading">
                     អេស៊ីលីដា ACLEDA BANK - POV PANHA

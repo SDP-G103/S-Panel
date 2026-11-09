@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { ShieldAlert } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { NewOrder } from './components/NewOrder';
 import { OrdersList } from './components/OrdersList';
@@ -291,8 +292,8 @@ export function App() {
           ) : (
             <div className="max-w-xl mx-auto py-16 px-4 text-center">
               <div className="p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-4">
-                <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-500 flex items-center justify-center mx-auto text-2xl">
-                  🛡️
+                <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-500 flex items-center justify-center mx-auto">
+                  <ShieldAlert className="w-7 h-7" />
                 </div>
                 <h2 className="text-xl font-black text-slate-900 dark:text-white">
                   {currentUser ? 'Admin Access Required' : 'Administrator Sign In Required'}

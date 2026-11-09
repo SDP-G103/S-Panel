@@ -10,18 +10,18 @@ export type PlatformKey =
 export interface PlatformTab {
   key: PlatformKey;
   label: string;
-  icon: string;
+  icon?: string;
   description?: string;
 }
 
 export const PLATFORM_TABS: PlatformTab[] = [
-  { key: 'All', label: 'All', icon: '🌐', description: 'All available social growth services' },
-  { key: 'Facebook', label: 'Facebook', icon: '📘', description: 'Page Likes, Followers, Video Views & Shares' },
-  { key: 'TikTok', label: 'TikTok', icon: '🎵', description: 'Followers, Likes, Views & Live Stream Boost' },
-  { key: 'Telegram', label: 'Telegram', icon: '✈️', description: 'Channel Members, Post Views & Reactions' },
-  { key: 'YouTube', label: 'YouTube', icon: '▶️', description: 'Subscribers, High Retention Views & Watch Hours' },
-  { key: 'Instagram', label: 'Instagram', icon: '📸', description: 'Followers, Likes, Reels Views & Comments' },
-  { key: 'Other', label: 'Other Services', icon: '⚡', description: 'Canva, Discord, Spotify, Web Traffic & More' },
+  { key: 'All', label: 'All', description: 'All available social growth services' },
+  { key: 'Facebook', label: 'Facebook', description: 'Page Likes, Followers, Video Views & Shares' },
+  { key: 'TikTok', label: 'TikTok', description: 'Followers, Likes, Views & Live Stream Boost' },
+  { key: 'Telegram', label: 'Telegram', description: 'Channel Members, Post Views & Reactions' },
+  { key: 'YouTube', label: 'YouTube', description: 'Subscribers, High Retention Views & Watch Hours' },
+  { key: 'Instagram', label: 'Instagram', description: 'Followers, Likes, Reels Views & Comments' },
+  { key: 'Other', label: 'Other Services', description: 'Canva, Discord, Spotify, Web Traffic & More' },
 ];
 
 /**

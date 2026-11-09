@@ -146,7 +146,7 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
 
         setNotice({
           type: 'success',
-          message: data.message || `✅ បានអនុម័តការបញ្ចូលប្រាក់ ${billNumber} ដោយជោគជ័យ! បន្ថែមសមតុល្យរួចរាល់។`,
+          message: data.message || `បានអនុម័តការបញ្ចូលប្រាក់ ${billNumber} ដោយជោគជ័យ! បន្ថែមសមតុល្យរួចរាល់។`,
         });
         setTimeout(() => setNotice(null), 5000);
       } else {
@@ -186,7 +186,7 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
 
         setNotice({
           type: 'success',
-          message: data.message || `❌ បានបដិសេធវិក្កយបត្រ ${rejectBill} រួចរាល់។`,
+          message: data.message || `បានបដិសេធវិក្កយបត្រ ${rejectBill} រួចរាល់។`,
         });
         setRejectBill(null);
         setTimeout(() => setNotice(null), 5000);
@@ -472,7 +472,7 @@ export const AdminDeposits: React.FC<AdminDepositsProps> = ({ onPendingCountChan
                           <span>{processingBill === item.billNumber ? 'Approving...' : 'Confirm / Approve'}</span>
                         </button>
 
-                        {/* [ ❌ Reject ] */}
+                        {/* [ Reject ] */}
                         <button
                           type="button"
                           onClick={() => {
