@@ -8,6 +8,20 @@ export interface User {
   createdAt: string;
 }
 
+export interface Campaign {
+  id: string;
+  userId: string;
+  platform: 'TIKTOK' | 'FACEBOOK' | string;
+  targetUrl: string;
+  nicheCategory: 'ECOMMERCE' | 'BEAUTY' | 'TECH' | 'FOOD_LIFESTYLE' | 'BUSINESS' | string;
+  targetReach: number;
+  deliveredReach: number;
+  cost: number;
+  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'CANCELED' | string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Service {
   id: string;
   serviceId?: string | number;

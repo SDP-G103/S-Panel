@@ -7,6 +7,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 
 import authRouter from './routes/auth.js';
+import campaignsRouter from './routes/campaigns.js';
 import servicesRouter from './routes/services.js';
 import ordersRouter from './routes/orders.js';
 import walletRouter from './routes/wallet.js';
@@ -159,6 +160,7 @@ app.get('/api/health', (req, res) => {
 
 // Primary REST Endpoints
 app.use('/api/auth', authRouter);
+app.use('/api/campaigns', campaignsRouter);
 app.use('/api/services', servicesRouter);
 app.use('/api/orders', ordersRouter);
 app.use('/api/wallet', walletRouter);

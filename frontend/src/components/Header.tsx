@@ -1,13 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Zap,
-  ShoppingBag,
-  ListOrdered,
+  Rocket,
+  Target,
   CreditCard,
   LifeBuoy,
-  Code,
   ShieldCheck,
-  ShieldAlert,
   LogOut,
   User as UserIcon,
   RefreshCw,
@@ -16,7 +13,6 @@ import {
   Moon,
   X,
   Menu,
-  Layers,
   ChevronRight,
   ChevronDown,
   Lock,
@@ -110,26 +106,12 @@ export const Header: React.FC<HeaderProps> = ({
 
   const isAdmin = currentUser?.role?.toUpperCase() === 'ADMIN';
 
-  // Primary navigation links visible directly on desktop (lg: and xl: screens)
+  // Primary navigation links for S-PANEL v0.3 Targeted Growth Engine
   const desktopNavItems = [
-    { id: 'new-order', label: 'New Order', icon: ShoppingBag },
-    { id: 'services', label: 'Services', icon: Layers },
-    { id: 'orders', label: 'Orders', icon: ListOrdered },
-    { id: 'deposit', label: 'Deposit', icon: CreditCard },
-    { id: 'tickets', label: 'Support', icon: LifeBuoy },
-    { id: 'api-docs', label: 'API Docs', icon: Code },
-  ];
-
-  // Secondary tools (shown in drawer)
-  const secondaryDrawerItems = [
-    { id: 'tickets', label: 'Support', icon: LifeBuoy },
-    { id: 'api-docs', label: 'API Docs', icon: Code },
-    {
-      id: 'fb-report',
-      label: 'FB Report',
-      icon: ShieldAlert,
-      badge: 'Under Dev',
-    },
+    { id: 'new-campaign', label: 'New Campaign', icon: Rocket, matches: ['new-campaign', 'new-order'] },
+    { id: 'my-campaigns', label: 'My Campaigns', icon: Target, matches: ['my-campaigns', 'orders', 'campaigns'] },
+    { id: 'deposit', label: 'Deposit', icon: CreditCard, matches: ['deposit'] },
+    { id: 'tickets', label: 'Support', icon: LifeBuoy, matches: ['tickets'] },
   ];
 
   const userInitial = (currentUser?.email || 'U').charAt(0).toUpperCase();
@@ -142,11 +124,11 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Left: Brand Logo & Title */}
           <div className="flex items-center gap-2 sm:gap-6 flex-shrink-0">
             <div
-              onClick={() => handleNavClick('new-order')}
+              onClick={() => handleNavClick('new-campaign')}
               className="flex items-center gap-2 sm:gap-2.5 flex-shrink-0 cursor-pointer group select-none"
             >
               <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center shadow-xs flex-shrink-0 group-hover:scale-105 transition-transform">
-                <Zap className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
+                <Rocket className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-400 dark:text-indigo-600 fill-current" />
               </div>
 
               <div className="flex flex-col justify-center">
@@ -154,26 +136,26 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="font-black text-sm sm:text-base tracking-tight text-slate-900 dark:text-white whitespace-nowrap leading-none">
                     S-PANEL
                   </span>
-                  <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 leading-none hidden xs:inline-block">
-                    V2.0
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 leading-none">
+                    v0.3
                   </span>
                 </div>
                 <span className="text-[9px] sm:text-[10px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap leading-tight mt-0.5 hidden sm:inline-block">
-                  High-Speed SMM Engine
+                  Targeted Growth Engine
                 </span>
               </div>
             </div>
 
-            {/* Desktop Navigation Links (Restored balanced layout on lg: and xl: screens) */}
-            <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1">
+            {/* Desktop Navigation Links */}
+            <nav className="hidden lg:flex items-center gap-1">
               {desktopNavItems.map((item) => {
                 const Icon = item.icon;
-                const isActive = activeTab === item.id;
+                const isActive = item.matches.includes(activeTab);
                 return (
                   <button
                     key={item.id}
                     onClick={() => handleNavClick(item.id)}
-                    className={`px-2.5 xl:px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                       isActive
                         ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs font-bold'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/70'
@@ -352,7 +334,7 @@ export const Header: React.FC<HeaderProps> = ({
                   aria-label="User Account Menu"
                 >
                   {/* User Initial Avatar */}
-                  <div className="w-7 h-7 rounded-lg bg-linear-to-br from-slate-800 to-slate-950 dark:from-slate-700 dark:to-slate-800 text-white flex items-center justify-center font-bold text-xs shadow-2xs">
+                  <div className="w-7 h-7 rounded-lg bg-linear-to-br from-indigo-800 to-slate-950 dark:from-indigo-600 dark:to-slate-800 text-white flex items-center justify-center font-bold text-xs shadow-2xs">
                     {userInitial}
                   </div>
 
@@ -361,7 +343,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
                       {userDisplayName}
                     </span>
-                    <span className="text-[9px] uppercase font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                    <span className="text-[9px] uppercase font-mono font-bold text-indigo-600 dark:text-indigo-400">
                       {isAdmin ? 'ADMIN' : 'USER'}
                     </span>
                   </div>
@@ -410,11 +392,11 @@ export const Header: React.FC<HeaderProps> = ({
                     {/* Quick Navigation Items */}
                     <button
                       type="button"
-                      onClick={() => handleNavClick('orders')}
+                      onClick={() => handleNavClick('my-campaigns')}
                       className="w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white flex items-center gap-2 transition-colors cursor-pointer"
                     >
-                      <ListOrdered className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Order History</span>
+                      <Target className="w-3.5 h-3.5 text-slate-400" />
+                      <span>My Campaigns</span>
                     </button>
 
                     <button
@@ -506,16 +488,16 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center font-bold shadow-xs">
-                <Zap className="w-4 h-4 fill-current" />
+                <Rocket className="w-4 h-4 text-indigo-400 dark:text-indigo-600 fill-current" />
               </div>
               <div className="flex flex-col">
                 <div className="flex items-center gap-1.5">
                   <span className="font-black text-sm text-slate-900 dark:text-white">S-PANEL</span>
-                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                    V2.0
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                    v0.3
                   </span>
                 </div>
-                <span className="text-[10px] text-slate-500 dark:text-slate-400">Navigation Menu</span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400">Targeted Growth Engine</span>
               </div>
             </div>
 
@@ -540,7 +522,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
                       {currentUser.email}
                     </span>
-                    <span className="text-[10px] uppercase font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                    <span className="text-[10px] uppercase font-mono font-bold text-indigo-600 dark:text-indigo-400">
                       {currentUser.role}
                     </span>
                   </div>
@@ -586,7 +568,7 @@ export const Header: React.FC<HeaderProps> = ({
           ) : (
             <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 space-y-2.5">
               <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 block">
-                Access your orders & wallet:
+                Access your campaigns & wallet:
               </span>
               <button
                 onClick={() => {
@@ -606,9 +588,9 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 font-mono px-2 block mb-1">
               Main Menu
             </span>
-            {desktopNavItems.slice(0, 4).map((item) => {
+            {desktopNavItems.map((item) => {
               const Icon = item.icon;
-              const isActive = activeTab === item.id;
+              const isActive = item.matches.includes(activeTab);
               return (
                 <button
                   key={item.id}
@@ -633,51 +615,7 @@ export const Header: React.FC<HeaderProps> = ({
             })}
           </div>
 
-          {/* Section 2: Tools & Support */}
-          <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 font-mono px-2 block mb-1">
-              Tools & Support
-            </span>
-            {secondaryDrawerItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => handleNavClick(item.id)}
-                  className={`w-full px-3 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-between cursor-pointer ${
-                    isActive
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs font-bold'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Icon className="w-4 h-4" />
-                    <span>{item.label}</span>
-                  </div>
-                  {item.badge ? (
-                    <span
-                      className={`text-[9px] px-1.5 py-0.5 rounded border font-mono ${
-                        isActive
-                          ? 'bg-slate-800 dark:bg-slate-200 text-slate-200 dark:text-slate-900 border-slate-700 dark:border-slate-300'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  ) : (
-                    <ChevronRight
-                      className={`w-3.5 h-3.5 ${
-                        isActive ? 'opacity-100 text-current' : 'opacity-40 text-slate-400'
-                      }`}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Section 3: Administration (Conditional on isAdmin) */}
+          {/* Section 2: Administration (Conditional on isAdmin) */}
           {isAdmin && (
             <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 font-mono px-2 block mb-1">
@@ -706,7 +644,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
 
-          {/* Section 4: Preferences (Currency & Theme Switches) */}
+          {/* Section 3: Preferences (Currency & Theme Switches) */}
           <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
@@ -764,7 +702,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30 text-center">
           <p className="text-[11px] font-mono text-slate-400 dark:text-slate-500 flex items-center justify-center gap-1.5 select-none">
             <Lock className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
-            <span>256-Bit SSL Encrypted • S-Panel v2.0</span>
+            <span>256-Bit SSL Encrypted • S-Panel v0.3</span>
           </p>
         </div>
       </aside>

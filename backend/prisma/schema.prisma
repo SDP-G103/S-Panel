@@ -17,6 +17,7 @@ model User {
   telegramUsername String?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
+  campaigns      Campaign[]
   orders         Order[]
   transactions   Transaction[]
   logs           SystemLog[]
@@ -24,6 +25,28 @@ model User {
   reportingCases ReportingCase[]
   caseEvents     ReportingCaseEvent[]
   caseReviews    ReportingReview[]
+}
+
+// ================================================================
+// CORE V0.3 MODEL: Targeted Social Growth Engine
+// ================================================================
+model Campaign {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform       String   // "TIKTOK" | "FACEBOOK"
+  targetUrl      String
+  nicheCategory  String   // "ECOMMERCE", "BEAUTY", "TECH", "FOOD_LIFESTYLE", "BUSINESS"
+  targetReach    Int      // Desired audience count (e.g. 1000, 5000)
+  deliveredReach Int      @default(0)
+  cost           Float
+  status         String   @default("PENDING") // PENDING, RUNNING, COMPLETED, CANCELED
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
 }
 
 model Provider {

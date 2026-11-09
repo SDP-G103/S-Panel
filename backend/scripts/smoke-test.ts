@@ -206,6 +206,18 @@ async function runTests() {
     assert(Boolean(validDepositRes.data.qr_string), 'ACLEDA KHQR string constructed');
     createdBillNumber = validDepositRes.data.bill_number;
 
+    // Duplicate Bill Prevention: Subsequent deposit request within 5 minutes reuses existing pending bill
+    const duplicateDepositRes = await axios.post(
+      `${BASE_URL}/api/payments/khqr/generate`,
+      { amount: 10, currency: 'USD' },
+      { headers: { Authorization: `Bearer ${userToken}` } }
+    );
+    assert(duplicateDepositRes.status === 200, 'Subsequent deposit request succeeds');
+    assert(
+      duplicateDepositRes.data.bill_number === createdBillNumber,
+      'Duplicate prevention active: existing pending bill reused instead of creating duplicate ledger entry'
+    );
+
     // SMM Order Wallet Balance Protection: User with $0.00 balance attempting to order must be rejected BEFORE third-party API
     try {
       await axios.post(

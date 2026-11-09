@@ -215,11 +215,10 @@ export function App() {
 
       {/* Main View Router */}
       <main className="flex-1 pb-16">
-        {activeTab === 'new-order' && (
+        {(activeTab === 'new-order' || activeTab === 'new-campaign') && (
           <NewOrder
-            services={services}
             currentUser={currentUser}
-            initialServiceId={preselectedServiceId}
+            currency={currency}
             onUpdateUserBalance={(newBalance) => {
               setCurrentUser((prev) => (prev ? { ...prev, balance: newBalance } : null));
             }}
@@ -243,16 +242,27 @@ export function App() {
             currency={currency}
             onSelectService={(serviceId) => {
               setPreselectedServiceId(serviceId);
-              handleTabChange('new-order');
+              handleTabChange('new-campaign');
             }}
           />
         )}
 
-        {activeTab === 'orders' && (
-          <OrdersList
-            orders={orders}
-            onRefresh={fetchOrders}
-            onCancelOrder={handleCancelOrder}
+        {(activeTab === 'orders' || activeTab === 'my-campaigns' || activeTab === 'campaigns') && (
+          <NewOrder
+            currentUser={currentUser}
+            currency={currency}
+            onUpdateUserBalance={(newBalance) => {
+              setCurrentUser((prev) => (prev ? { ...prev, balance: newBalance } : null));
+            }}
+            onOrderSuccess={(_deducted, newBalance) => {
+              if (typeof newBalance === 'number') {
+                setCurrentUser((prev) => (prev ? { ...prev, balance: newBalance } : null));
+              } else {
+                fetchCurrentUser();
+              }
+            }}
+            onOpenDeposit={() => setIsDepositOpen(true)}
+            onOpenAuth={() => setIsAuthOpen(true)}
           />
         )}
 
