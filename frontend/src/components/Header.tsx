@@ -539,7 +539,7 @@ export const Header: React.FC<HeaderProps> = ({
               className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               <UserIcon className="w-4 h-4" />
-              <span>Sign In / Register</span>
+              <span>Sign In with Google</span>
             </button>
           )}
         </div>

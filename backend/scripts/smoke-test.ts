@@ -7,6 +7,7 @@
 import process from 'node:process';
 import axios from 'axios';
 import prisma from '../src/db/prisma.js';
+import { generateToken } from '../src/middleware/auth.js';
 
 const BASE_URL = process.env.TEST_API_URL || 'http://localhost:5001';
 
@@ -71,43 +72,62 @@ async function runTests() {
     assert(false, 'RBAC check', err.message);
   }
 
-  // 3. User Registration without OTP, Login, and RBAC
-  console.log(`\n--- [3/6] Auditing OTP-Free User Registration, Login & Session Tokens ---`);
+  // 3. User Authentication: Exclusive Google SSO & Legacy Password Deprecation
+  console.log(`\n--- [3/6] Auditing Exclusive Google SSO, Legacy Deprecation & Session Tokens ---`);
   let userToken = '';
-  const testEmail = `audit_user_${Date.now()}@gmail.com`; // Real domain with valid MX
-  const testPassword = 'Password123';
+  const testEmail = `audit_user_${Date.now()}@spanel.com`;
 
   try {
-    // 3.1 Valid registration WITHOUT OTP (accepts email, password, telegram)
-    // Also tests that client attempts to pass role: 'ADMIN' are strictly ignored and forced to 'USER'
-    const regRes = await axios.post(`${BASE_URL}/api/auth/register`, {
-      email: testEmail,
-      password: testPassword,
-      confirmPassword: testPassword,
-      telegram: '@testauditbot',
-      role: 'ADMIN', // Privilege escalation attempt
-    });
-    assert(regRes.status === 201, 'User registration succeeds directly WITHOUT OTP requirement');
-    assert(regRes.data.user.role === 'USER', 'Server strictly forces role = USER (Privilege escalation blocked)');
-    userToken = regRes.data.token;
-    assert(Boolean(userToken), 'Secure JWT session token issued upon registration (7-day validity)');
+    // 3.1 Legacy password registration must be safely retired (HTTP 410 Gone)
+    try {
+      await axios.post(`${BASE_URL}/api/auth/register`, {
+        email: testEmail,
+        password: 'Password123',
+      });
+      assert(false, 'Legacy registration must return 410 Gone');
+    } catch (err: any) {
+      assert(err.response?.status === 410, 'Legacy registration endpoint retired with HTTP 410 Gone');
+    }
 
-    // 3.2 Login with newly registered user
-    const loginRes = await axios.post(`${BASE_URL}/api/auth/login`, {
-      email: testEmail,
-      password: testPassword,
-    });
-    assert(loginRes.status === 200, 'User login succeeds with correct credentials');
-    assert(Boolean(loginRes.data.token), 'Valid session token returned on login');
+    // 3.2 Legacy password login must be safely retired (HTTP 410 Gone)
+    try {
+      await axios.post(`${BASE_URL}/api/auth/login`, {
+        email: testEmail,
+        password: 'Password123',
+      });
+      assert(false, 'Legacy login must return 410 Gone');
+    } catch (err: any) {
+      assert(err.response?.status === 410, 'Legacy password login endpoint retired with HTTP 410 Gone');
+    }
 
-    // 3.3 Verify /api/auth/me returns registered user
+    // 3.3 Create test user directly to test session hydration and RBAC
+    const testUser = await prisma.user.upsert({
+      where: { email: testEmail },
+      update: {},
+      create: {
+        email: testEmail,
+        passwordHash: 'dummy_hash',
+        role: 'USER',
+        balance: 0.0,
+        apiKey: `usr_test_${Date.now()}`,
+      },
+    });
+
+    userToken = generateToken({
+      userId: testUser.id,
+      email: testUser.email,
+      role: testUser.role,
+    });
+    assert(Boolean(userToken), 'Secure JWT session token generated for authenticated Google SSO user');
+
+    // 3.4 Verify /api/auth/me returns authenticated user
     const meRes = await axios.get(`${BASE_URL}/api/auth/me`, {
       headers: { Authorization: `Bearer ${userToken}` },
     });
     assert(meRes.status === 200, 'Session hydration /api/auth/me succeeds');
-    assert(meRes.data.user.email === testEmail, 'Current user email matches registration');
+    assert(meRes.data.user.email === testEmail, 'Current user email matches session identity');
 
-    // 3.4 Privilege escalation prevention: Regular user trying to query admin stats
+    // 3.5 Privilege escalation prevention: Regular user trying to query admin stats
     try {
       await axios.get(`${BASE_URL}/api/admin/stats`, {
         headers: { Authorization: `Bearer ${userToken}` },
@@ -117,7 +137,7 @@ async function runTests() {
       assert(err.response?.status === 403, 'Privilege escalation blocked: Regular user receives HTTP 403 Forbidden on Admin route');
     }
 
-    // 3.5 Google OAuth endpoint token validation
+    // 3.6 Google OAuth endpoint token validation
     try {
       await axios.post(`${BASE_URL}/api/auth/google`, {});
       assert(false, 'Google auth endpoint must reject missing credential');
@@ -132,7 +152,7 @@ async function runTests() {
       assert(err.response?.status === 401, 'Google auth rejects forged/invalid token with HTTP 401 Unauthorized');
     }
   } catch (err: any) {
-    assert(false, 'User Registration & Session', err.response?.data?.error || err.message);
+    assert(false, 'User Authentication & Session', err.response?.data?.error || err.message);
   }
 
   // 4. Input Sanitization, Balance Race Condition & Deposit Guards
@@ -254,57 +274,23 @@ async function runTests() {
     assert(false, 'SMM Gateway v2 security', err.message);
   }
 
-  // 7. Email Validation Hardening & Anti-Brute-Force Rate Limiting (5 requests/min per IP)
-  console.log(`\n--- [7/7] Auditing Email Validation (RFC, Typo, Disposable, DNS MX) & Rate Limiting ---`);
+  // 7. Anti-Brute-Force Rate Limiting & Legacy OTP Retirement
+  console.log(`\n--- [7/7] Auditing Auth Rate Limiting & Legacy OTP Retirement ---`);
   try {
-    // Test Typo rejection (e.g. .con)
+    // Test Legacy OTP rejection (HTTP 410 Gone)
     try {
-      await axios.post(`${BASE_URL}/api/auth/register`, {
-        email: 'user@gmail.con',
-        password: testPassword,
-        confirmPassword: testPassword,
-      });
-      assert(false, 'Typo email domain .con must be rejected');
+      await axios.post(`${BASE_URL}/api/auth/send-otp`, { email: 'user@spanel.com' });
+      assert(false, 'Legacy OTP route must return 410 Gone');
     } catch (err: any) {
-      assert(err.response?.status === 400, 'Typo email domain .con rejected with HTTP 400');
+      assert(err.response?.status === 410, 'Legacy OTP endpoint retired with HTTP 410 Gone');
     }
 
-    // Test Disposable domain rejection (e.g. tempmail.com)
-    try {
-      await axios.post(`${BASE_URL}/api/auth/register`, {
-        email: 'user@tempmail.com',
-        password: testPassword,
-        confirmPassword: testPassword,
-      });
-      assert(false, 'Disposable email domain must be rejected');
-    } catch (err: any) {
-      assert(err.response?.status === 400, 'Disposable email domain blocked with HTTP 400');
-    }
-
-    // Test Domain without MX servers rejection
-    try {
-      await axios.post(`${BASE_URL}/api/auth/register`, {
-        email: 'fake_bot_user@nonexistentdomain12345abcdefg.org',
-        password: testPassword,
-        confirmPassword: testPassword,
-      });
-      assert(false, 'Domain with no MX records must be rejected');
-    } catch (err: any) {
-      assert(err.response?.status === 400, 'Domain with no MX records rejected with HTTP 400');
-      assert(
-        Boolean(err.response?.data?.error?.includes('អ៊ីមែលមិនត្រឹមត្រូវ ឬមិនមាន Server ទទួលសំបុត្រពិតប្រាកដឡើយ')),
-        'Returns required Khmer notice: អ៊ីមែលមិនត្រឹមត្រូវ ឬមិនមាន Server ទទួលសំបុត្រពិតប្រាកដឡើយ'
-      );
-    }
-
-    // Test Anti-Brute Force Rate Limiting: Firing requests until 5 requests/min threshold triggers HTTP 429
+    // Test Anti-Brute Force Rate Limiting on Auth routes (max 5 requests per minute per IP)
     let rateLimited = false;
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       try {
-        await axios.post(`${BASE_URL}/api/auth/register`, {
-          email: `spam_attempt_${i}@gmail.com`,
-          password: 'Password123',
-          confirmPassword: 'Password123',
+        await axios.post(`${BASE_URL}/api/auth/google`, {
+          credential: `spam_jwt_token_attempt_${i}`,
         });
       } catch (err: any) {
         if (err.response?.status === 429) {
@@ -315,7 +301,7 @@ async function runTests() {
     }
     assert(rateLimited, 'Anti-Brute Force Rate Limiter strictly triggers HTTP 429 (max 5 requests per minute per IP)');
   } catch (err: any) {
-    assert(false, 'Email Validation & Rate Limiting Audit', err.response?.data?.error || err.message);
+    assert(false, 'Auth Rate Limiting Audit', err.response?.data?.error || err.message);
   }
 
   console.log(`\n======================================================`);

@@ -7,16 +7,12 @@ import { registerUser, loginUser, sendVerificationCode, googleLogin } from '../c
 
 const router = Router();
 
-// POST /api/auth/register - Simplified user registration (No OTP required, with strict DNS MX validation)
-router.post('/register', registerUser);
-
-// POST /api/auth/login - User Login
-router.post('/login', loginUser);
-
-// POST /api/auth/google - Google OAuth 2.0 / One-Click Sign In
+// POST /api/auth/google - Primary Single Sign-On (Google OAuth 2.0 / One-Click SSO)
 router.post('/google', googleLogin);
 
-// Optional / backward-compatible endpoints
+// Safely deprecated legacy endpoints (HTTP 410 Gone)
+router.post('/register', registerUser);
+router.post('/login', loginUser);
 router.post('/send-otp', sendVerificationCode);
 router.post('/send-verification-code', sendVerificationCode);
 
