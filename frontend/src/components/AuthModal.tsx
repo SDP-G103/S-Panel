@@ -19,6 +19,7 @@ export interface AuthModalProps {
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuccess }) => {
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [isGsiRendered, setIsGsiRendered] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const googleBtnContainerRef = useRef<HTMLDivElement>(null);
@@ -84,6 +85,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
               logo_alignment: 'left',
               width: 360,
             });
+            setIsGsiRendered(true);
           }
         } catch (e) {
           console.warn('[Google Identity Services Init]', e);
@@ -103,6 +105,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
 
     return () => {
       if (timer) clearInterval(timer);
+      setIsGsiRendered(false);
     };
   }, [isOpen]);
 
@@ -171,8 +174,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
         )}
 
         {/* Body: Single prominent full-width Google Sign-In Button */}
-        <div className="py-2">
-          <div className="relative w-full">
+        <div className="py-2 flex justify-center w-full min-h-[46px]">
+          {/* Official Google Identity Services Rendered Button */}
+          <div
+            ref={googleBtnContainerRef}
+            id="g_id_signin_container"
+            className={`w-full flex justify-center ${isGsiRendered ? 'block' : 'hidden'}`}
+          />
+
+          {/* Standby/Fallback Button while GSI loads or if script is blocked */}
+          {!isGsiRendered && (
             <button
               type="button"
               id="google-sso-primary-btn"
@@ -187,15 +198,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
               )}
               <span>Continue with Google</span>
             </button>
-
-            {/* Official Google Identity Services native anchor overlay */}
-            <div
-              ref={googleBtnContainerRef}
-              id="g_id_signin_anchor"
-              className="absolute inset-0 opacity-0 overflow-hidden cursor-pointer flex items-center justify-center pointer-events-auto"
-              title="Sign in with Google"
-            />
-          </div>
+          )}
         </div>
 
         {/* Footer: Security & Encryption Badge */}
