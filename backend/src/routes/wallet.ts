@@ -27,9 +27,19 @@ router.get('/wallet-balance', requireAuth, getWalletBalanceHandler);
 // POST /api/wallet/khqr/generate & /api/payments/khqr/generate
 router.post('/khqr/generate', requireAuth, generateKhqrHandler);
 
+// Multer middleware wrapper that catches file format and size errors cleanly
+const handleSlipUpload = (req: Request, res: Response, next: any) => {
+  uploadSlip.single('slip')(req, res, (err: any) => {
+    if (err) {
+      return res.status(400).json({ error: err.message || 'Error processing uploaded payment slip' });
+    }
+    next();
+  });
+};
+
 // POST /api/payments/khqr/submit-slip & /api/wallet/khqr/submit-slip - Slip upload
-router.post('/khqr/submit-slip', requireAuth, uploadSlip.single('slip'), submitPaymentSlip);
-router.post('/submit-slip', requireAuth, uploadSlip.single('slip'), submitPaymentSlip);
+router.post('/khqr/submit-slip', requireAuth, handleSlipUpload, submitPaymentSlip);
+router.post('/submit-slip', requireAuth, handleSlipUpload, submitPaymentSlip);
 
 // GET /api/wallet/khqr/check-status/:bill_number & /api/payments/khqr/check-status/:bill_number
 router.get('/khqr/check-status/:bill_number', requireAuth, checkStatusHandler);

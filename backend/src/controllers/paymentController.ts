@@ -16,7 +16,8 @@ const depositSchema = z.object({
 
 /**
  * POST /api/payments/khqr/generate
- * Creates dynamic ACLEDA KHQR with 3-minute expiration and locked account details
+ * Creates dynamic ACLEDA KHQR with 3-minute expiration.
+ * Reuses existing active pending bill within 5 minutes to prevent duplicate bill creation.
  */
 export const createDepositQR = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
@@ -29,42 +30,72 @@ export const createDepositQR = async (req: AuthenticatedRequest, res: Response):
 
     const { amount: parsedAmount, currency: cur } = parseResult.data;
 
-    // Unique bill number (format: BILL-${Date.now()}-${randomBytes})
-    const randomHex = crypto.randomBytes(2).toString('hex').toUpperCase();
-    const billNumber = `BILL-${Date.now()}-${randomHex}`;
-
-    // Call ACLEDA Dynamic QR Generator with 85587236766@aclb
-    const qrData = await generateAcledaDynamicQR({
-      amount: parsedAmount,
-      billNumber,
-      currency: cur,
-    });
-
-    const expiresAt = new Date(qrData.expires_at);
-
-    // Save pending transaction with 3-minute expiration
-    const transaction = await prisma.transaction.create({
-      data: {
+    // Check if an active pending transaction already exists within the last 5 minutes for this user and amount
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+    const existingPending = await prisma.transaction.findFirst({
+      where: {
         userId,
-        billNumber,
-        paymentMethod: 'KHQR',
+        status: 'pending',
         amount: parsedAmount,
         currency: cur,
-        md5Hash: qrData.md5,
-        status: 'pending',
-        expiresAt,
+        createdAt: { gte: fiveMinutesAgo },
+        expiresAt: { gt: new Date() },
       },
+      orderBy: { createdAt: 'desc' },
     });
 
-    await logSystemAction(req, 'KHQR_DEPOSIT_INITIATED', userId, {
-      txnId: transaction.id,
-      billNumber,
-      amount: parsedAmount,
-      currency: cur,
-      expiresAt: expiresAt.toISOString(),
-      merchantName: qrData.merchant_name,
-      accountId: qrData.account_id,
-    });
+    let billNumber: string;
+    let expiresAt: Date;
+    let qrData: any;
+
+    if (existingPending) {
+      // Reuse existing active pending bill instead of generating duplicate bills in the database
+      billNumber = existingPending.billNumber;
+      expiresAt = existingPending.expiresAt;
+
+      qrData = await generateAcledaDynamicQR({
+        amount: parsedAmount,
+        billNumber,
+        currency: cur,
+      });
+    } else {
+      // Generate unique bill number (format: BILL-${Date.now()}-${randomBytes})
+      const randomHex = crypto.randomBytes(2).toString('hex').toUpperCase();
+      billNumber = `BILL-${Date.now()}-${randomHex}`;
+
+      // Call ACLEDA Dynamic QR Generator with 85587236766@aclb
+      qrData = await generateAcledaDynamicQR({
+        amount: parsedAmount,
+        billNumber,
+        currency: cur,
+      });
+
+      expiresAt = new Date(qrData.expires_at);
+
+      // Save pending transaction with 3-minute expiration
+      const transaction = await prisma.transaction.create({
+        data: {
+          userId,
+          billNumber,
+          paymentMethod: 'KHQR',
+          amount: parsedAmount,
+          currency: cur,
+          md5Hash: qrData.md5,
+          status: 'pending',
+          expiresAt,
+        },
+      });
+
+      await logSystemAction(req, 'KHQR_DEPOSIT_INITIATED', userId, {
+        txnId: transaction.id,
+        billNumber,
+        amount: parsedAmount,
+        currency: cur,
+        expiresAt: expiresAt.toISOString(),
+        merchantName: qrData.merchant_name,
+        accountId: qrData.account_id,
+      });
+    }
 
     res.status(200).json({
       success: true,
@@ -102,65 +133,104 @@ export const generateKhqrHandler = createDepositQR;
 
 /**
  * GET /api/payments/khqr/check-status/:bill_number
- * Checks transaction status in DB. If 3 minutes passed and still pending, updates to expired.
+ * Checks transaction status in DB with 4.5s race timeout protection against Render backend 504 timeouts.
+ * If 3 minutes passed and still pending, updates to expired.
  */
 export const checkPaymentStatus = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { bill_number } = req.params;
-    const userId = req.user!.id;
+    const userId = req.user?.id;
 
-    const transaction = await prisma.transaction.findFirst({
-      where: {
+    if (!userId) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+
+    if (!bill_number) {
+      res.status(400).json({ error: 'Bill number is required' });
+      return;
+    }
+
+    // Execute query with 4.5-second timeout guard to ensure Render backend never times out
+    const queryPromise = (async () => {
+      const transaction = await prisma.transaction.findFirst({
+        where: {
+          billNumber: String(bill_number),
+          userId,
+        },
+      });
+
+      if (!transaction) {
+        return { notFound: true };
+      }
+
+      const now = new Date();
+
+      // Auto-expire transaction if 3 minutes passed and still pending, but ONLY if no slip was uploaded
+      if (transaction.status === 'pending' && !transaction.slipUrl && now > transaction.expiresAt) {
+        await prisma.transaction.update({
+          where: { id: transaction.id },
+          data: { status: 'expired' },
+        });
+
+        return {
+          status: 'expired',
+          bill_number: transaction.billNumber,
+          billNumber: transaction.billNumber,
+        };
+      }
+
+      if (transaction.status === 'success') {
+        return {
+          status: 'success',
+          bill_number: transaction.billNumber,
+          billNumber: transaction.billNumber,
+          amount: transaction.amount,
+          currency: transaction.currency,
+          completed_at: transaction.completedAt,
+        };
+      }
+
+      const remainingSeconds = Math.max(0, Math.floor((transaction.expiresAt.getTime() - now.getTime()) / 1000));
+
+      return {
+        status: transaction.status,
+        bill_number: transaction.billNumber,
+        billNumber: transaction.billNumber,
+        remainingSeconds,
+      };
+    })();
+
+    const timeoutPromise = new Promise<{ timeout: true }>((resolve) =>
+      setTimeout(() => resolve({ timeout: true }), 4500)
+    );
+
+    const result = await Promise.race([queryPromise, timeoutPromise]);
+
+    if ('timeout' in result) {
+      // In case of database / network latency, respond HTTP 200 with pending status so client polling stays silent
+      res.status(200).json({
+        status: 'pending',
+        bill_number,
         billNumber: bill_number,
-        userId,
-      },
-    });
+        notice: 'Verifying transaction status in background',
+      });
+      return;
+    }
 
-    if (!transaction) {
+    if ('notFound' in result) {
       res.status(404).json({ error: 'រកមិនឃើញវិក្កយបត្រនេះទេ' });
       return;
     }
 
-    const now = new Date();
-
-    // Auto-expire transaction if 3 minutes passed and still pending, but ONLY if no slip was uploaded
-    if (transaction.status === 'pending' && !transaction.slipUrl && now > transaction.expiresAt) {
-      await prisma.transaction.update({
-        where: { id: transaction.id },
-        data: { status: 'expired' },
-      });
-
-      res.status(200).json({
-        status: 'expired',
-        bill_number: transaction.billNumber,
-        billNumber: transaction.billNumber,
-      });
-      return;
-    }
-
-    if (transaction.status === 'success') {
-      res.status(200).json({
-        status: 'success',
-        bill_number: transaction.billNumber,
-        billNumber: transaction.billNumber,
-        amount: transaction.amount,
-        currency: transaction.currency,
-        completed_at: transaction.completedAt,
-      });
-      return;
-    }
-
-    const remainingSeconds = Math.max(0, Math.floor((transaction.expiresAt.getTime() - now.getTime()) / 1000));
-
-    res.status(200).json({
-      status: transaction.status,
-      bill_number: transaction.billNumber,
-      billNumber: transaction.billNumber,
-      remainingSeconds,
-    });
+    res.status(200).json(result);
   } catch (err: any) {
     console.error('Error checking status:', err);
-    res.status(500).json({ error: 'Server error checking status' });
+    // Respond with 200 pending to prevent polling crash loops on unexpected backend hiccups
+    res.status(200).json({
+      status: 'pending',
+      error: 'Temporary error checking status. Will retry automatically.',
+    });
   }
 };
 
@@ -238,12 +308,18 @@ export const getWalletBalanceHandler = async (req: AuthenticatedRequest, res: Re
 /**
  * POST /api/payments/khqr/submit-slip
  * Accepts multipart/form-data: bill_number and slip image
+ * Encapsulated in try/catch with clean error reporting to prevent unhandled 500 crashes.
  */
 export const submitPaymentSlip = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const userId = req.user!.id;
-    const userEmail = req.user!.email;
-    const billNumber = req.body.bill_number || req.body.billNumber;
+    const userId = req.user?.id;
+    const userEmail = req.user?.email || 'user@s-panel.com';
+    const billNumber = req.body?.bill_number || req.body?.billNumber;
+
+    if (!userId) {
+      res.status(401).json({ error: 'User must be authenticated to submit a payment slip' });
+      return;
+    }
 
     if (!billNumber) {
       res.status(400).json({ error: 'សូមបញ្ជាក់លេខវិក្កយបត្រ (Bill number is required)' });
@@ -255,12 +331,19 @@ export const submitPaymentSlip = async (req: AuthenticatedRequest, res: Response
       return;
     }
 
-    const transaction = await prisma.transaction.findFirst({
-      where: {
-        billNumber: String(billNumber),
-        userId,
-      },
-    });
+    let transaction;
+    try {
+      transaction = await prisma.transaction.findFirst({
+        where: {
+          billNumber: String(billNumber),
+          userId,
+        },
+      });
+    } catch (dbFindErr: any) {
+      console.error('[Slip Upload] Database lookup error:', dbFindErr?.message);
+      res.status(500).json({ error: 'Database error retrieving transaction' });
+      return;
+    }
 
     if (!transaction) {
       res.status(404).json({ error: 'រកមិនឃើញវិក្កយបត្រនេះទេ (Transaction not found)' });
@@ -274,29 +357,42 @@ export const submitPaymentSlip = async (req: AuthenticatedRequest, res: Response
 
     const slipUrl = `/uploads/slips/${req.file.filename}`;
 
-    const updatedTx = await prisma.transaction.update({
-      where: { id: transaction.id },
-      data: {
+    let updatedTx;
+    try {
+      updatedTx = await prisma.transaction.update({
+        where: { id: transaction.id },
+        data: {
+          slipUrl,
+          status: 'pending', // Ensure status is pending for admin review queue
+        },
+      });
+    } catch (dbUpdateErr: any) {
+      console.error('[Slip Upload] Database update error:', dbUpdateErr?.message);
+      res.status(500).json({ error: 'Failed to update transaction with payment slip' });
+      return;
+    }
+
+    try {
+      await logSystemAction(req, 'PAYMENT_SLIP_SUBMITTED', userId, {
+        billNumber: transaction.billNumber,
+        amount: transaction.amount,
+        currency: transaction.currency,
         slipUrl,
-        status: 'pending', // Ensure status is pending for admin review queue
-      },
-    });
+      });
+    } catch (auditErr) {
+      console.warn('[Slip Upload] Audit log error:', auditErr);
+    }
 
-    await logSystemAction(req, 'PAYMENT_SLIP_SUBMITTED', userId, {
-      billNumber: transaction.billNumber,
-      amount: transaction.amount,
-      currency: transaction.currency,
-      slipUrl,
-    });
-
-    // Dispatch Telegram alert asynchronously to admin
-    sendDepositAlert({
-      billNumber: transaction.billNumber,
-      amount: transaction.amount,
-      currency: transaction.currency,
-      userEmail,
-      slipPath: req.file.path,
-    }).catch((err) => console.error('[Telegram] Dispatch error:', err));
+    // Dispatch Telegram alert asynchronously to admin (non-blocking)
+    if (req.file?.path) {
+      sendDepositAlert({
+        billNumber: transaction.billNumber,
+        amount: transaction.amount,
+        currency: transaction.currency,
+        userEmail,
+        slipPath: req.file.path,
+      }).catch((err) => console.error('[Telegram] Dispatch error:', err));
+    }
 
     res.status(200).json({
       success: true,
@@ -305,8 +401,8 @@ export const submitPaymentSlip = async (req: AuthenticatedRequest, res: Response
       transaction: updatedTx,
     });
   } catch (err: any) {
-    console.error('Error submitting slip:', err);
-    res.status(500).json({ error: err.message || 'Server error submitting slip' });
+    console.error('Error submitting payment slip:', err);
+    res.status(500).json({ error: err.message || 'Server error submitting payment slip' });
   }
 };
 

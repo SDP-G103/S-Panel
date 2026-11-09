@@ -75,6 +75,11 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   const [isExpired, setIsExpired] = useState<boolean>(false);
   const [paymentSuccess, setPaymentSuccess] = useState<boolean>(false);
 
+  // Silent Polling & Retry State (No alert loops)
+  const [pollNetworkRetries, setPollNetworkRetries] = useState<number>(0);
+  const [authErrorNotice, setAuthErrorNotice] = useState<string | null>(null);
+  const [depositErrorNotice, setDepositErrorNotice] = useState<string | null>(null);
+
   const [cryptoData, setCryptoData] = useState<{
     transactionId: string;
     paymentMethod: string;
@@ -95,6 +100,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
   const pollIntervalRef = useRef<any>(null);
   const timerIntervalRef = useRef<any>(null);
+  const isGeneratingRef = useRef<boolean>(false);
 
   // Official merchant denominations (5, 10, 25, 50, 100, 250)
   const presetsUSD = [5, 10, 25, 50, 100, 250];
@@ -155,13 +161,22 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       setSlipFile(null);
       setSlipPreview(null);
       setSlipSubmittedNotice(null);
+      setPollNetworkRetries(0);
+      setAuthErrorNotice(null);
+      setDepositErrorNotice(null);
     }
     return () => clearAllTimers();
   }, [isOpen, initialCurrency]);
 
   const clearAllTimers = () => {
-    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-    if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current);
+      pollIntervalRef.current = null;
+    }
+    if (timerIntervalRef.current) {
+      clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = null;
+    }
   };
 
   const handleSlipFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -170,6 +185,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       setSlipFile(file);
       setSlipPreview(URL.createObjectURL(file));
       setSlipSubmittedNotice(null);
+      setDepositErrorNotice(null);
     }
   };
 
@@ -179,6 +195,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     if (!billNum) return;
 
     setSubmittingSlip(true);
+    setDepositErrorNotice(null);
     try {
       const token = localStorage.getItem('token');
       const formData = new FormData();
@@ -201,7 +218,8 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       setSlipPreview(null);
       fetchTransactionHistory();
     } catch (err: any) {
-      alert(err.message || 'Error submitting slip');
+      // Catch error without modal alerts
+      setDepositErrorNotice(err.message || 'Error submitting slip');
     } finally {
       setSubmittingSlip(false);
     }
@@ -240,8 +258,11 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     }
   };
 
-  // Generate Real Dynamic Bakong KHQR
+  // Generate Real Dynamic Bakong KHQR with Ref Guard to Prevent Rapid-Click Duplicates
   const handleGenerateKhqr = async () => {
+    if (isGeneratingRef.current || loading) return;
+    isGeneratingRef.current = true;
+
     clearAllTimers();
     setLoading(true);
     setIsExpired(false);
@@ -249,6 +270,9 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     setSlipFile(null);
     setSlipPreview(null);
     setSlipSubmittedNotice(null);
+    setDepositErrorNotice(null);
+    setAuthErrorNotice(null);
+    setPollNetworkRetries(0);
 
     try {
       const token = localStorage.getItem('token');
@@ -286,9 +310,11 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
       fetchTransactionHistory();
     } catch (err: any) {
-      alert(err.message);
+      // Display subtle error without browser alert()
+      setDepositErrorNotice(err.message || 'Error generating KHQR');
     } finally {
       setLoading(false);
+      isGeneratingRef.current = false;
     }
   };
 
@@ -309,38 +335,73 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     }, 1000);
   };
 
-  // Real-time Payment Status Polling (Every 3 seconds)
+  // Real-time Silent Payment Status Polling (Every 3 seconds, 10 min inactivity timeout, no alert loops)
   const startStatusPolling = (billNumber: string) => {
-    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+    clearAllTimers();
+    const pollingStartTime = Date.now();
+    const MAX_POLLING_DURATION_MS = 10 * 60 * 1000; // 10 minutes maximum duration limit
 
     pollIntervalRef.current = setInterval(async () => {
+      // Automatically stop polling after 10 minutes of inactivity
+      if (Date.now() - pollingStartTime > MAX_POLLING_DURATION_MS) {
+        clearAllTimers();
+        setPollNetworkRetries(0);
+        return;
+      }
+
       try {
         const token = localStorage.getItem('token');
+        if (!token) {
+          clearAllTimers();
+          setAuthErrorNotice('សូមចូលប្រើប្រាស់គណនីឡើងវិញដើម្បីផ្ទៀងផ្ទាត់ការទូទាត់ (Please sign in to verify payment)');
+          return;
+        }
+
         const res = await fetch(apiUrl(`/api/payments/khqr/check-status/${billNumber}`), {
           headers: { Authorization: `Bearer ${token}` },
         });
-        const data = await res.json();
 
-        if (res.ok) {
-          if (data.status === 'success') {
-            clearAllTimers();
-            playSuccessChime();
-            setPaymentSuccess(true);
-            onDepositSuccess();
-            fetchTransactionHistory();
-          } else if (data.status === 'expired') {
-            clearAllTimers();
-            setIsExpired(true);
-          }
+        // Handle 401 Unauthorized gently without modal alerts
+        if (res.status === 401) {
+          clearAllTimers();
+          setAuthErrorNotice('សម័យកាលចូលប្រើប្រាស់របស់អ្នកបានផុតកំណត់ សូមចូលគណនីឡើងវិញ (Session expired. Please sign in)');
+          return;
         }
-      } catch (err) {
-        console.error('Polling error:', err);
+
+        if (!res.ok) {
+          // Catch HTTP errors silently and increment retry counter
+          setPollNetworkRetries((prev) => prev + 1);
+          return;
+        }
+
+        const data = await res.json();
+        // Successfully reached backend
+        setPollNetworkRetries(0);
+        setAuthErrorNotice(null);
+
+        if (data.status === 'success') {
+          clearAllTimers();
+          playSuccessChime();
+          setPaymentSuccess(true);
+          onDepositSuccess();
+          fetchTransactionHistory();
+        } else if (data.status === 'expired') {
+          clearAllTimers();
+          setIsExpired(true);
+        }
+      } catch (_err) {
+        // Catch network errors completely SILENTLY (No window.alert loops)
+        setPollNetworkRetries((prev) => prev + 1);
       }
     }, 3000);
   };
 
   const handleGenerateCrypto = async () => {
+    if (isGeneratingRef.current || loading) return;
+    isGeneratingRef.current = true;
     setLoading(true);
+    setDepositErrorNotice(null);
+
     try {
       const token = localStorage.getItem('token');
       const res = await fetch(apiUrl('/api/wallet/crypto/generate'), {
@@ -357,9 +418,10 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       setCryptoData(data);
       fetchTransactionHistory();
     } catch (err: any) {
-      alert(err.message);
+      setDepositErrorNotice(err.message || 'Error generating crypto address');
     } finally {
       setLoading(false);
+      isGeneratingRef.current = false;
     }
   };
 
@@ -461,6 +523,41 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
         {/* Modal Body */}
         <div className="p-6 space-y-6">
+          {/* Subtle Inline Error / Session Notices (No alert() loops) */}
+          {depositErrorNotice && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2 shadow-xs">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
+                <span className="font-medium">{depositErrorNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDepositErrorNotice(null)}
+                className="text-rose-400 hover:text-rose-700 dark:hover:text-white p-0.5"
+                aria-label="Dismiss error"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {authErrorNotice && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs flex items-center justify-between gap-2 shadow-xs">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                <span className="font-medium">{authErrorNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAuthErrorNotice(null)}
+                className="text-amber-500 hover:text-amber-800 dark:hover:text-white p-0.5"
+                aria-label="Dismiss notice"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {/* KHQR TAB */}
           {activeTab === 'khqr' && (
             <div className="space-y-6">
@@ -550,11 +647,14 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
                   <button
                     onClick={handleGenerateKhqr}
-                    disabled={loading || amount <= 0}
+                    disabled={loading || isGeneratingRef.current || amount <= 0}
                     className="w-full py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                   >
                     {loading ? (
-                      <span>Generating Bakong KHQR...</span>
+                      <span className="flex items-center gap-2">
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Generating Bakong KHQR...</span>
+                      </span>
                     ) : (
                       <>
                         <QrCode className="w-4 h-4" />
@@ -596,18 +696,27 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                     </div>
                   ) : (
                     <>
-                      {/* Synchronized 3-Minute Countdown Timer */}
-                      <div
-                        className={`flex items-center gap-2 px-4 py-1.5 rounded-full font-mono text-xs font-bold transition-all ${
-                          isExpired
-                            ? 'bg-red-500/20 text-red-500 border border-red-500/50'
-                            : timeLeft <= 30
-                            ? 'bg-red-500/20 text-red-500 border border-red-500/60 animate-pulse'
-                            : 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20'
-                        }`}
-                      >
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>{isExpired ? 'QR Code ផុតកំណត់ហើយ' : `ផុតកំណត់ក្នុងរយៈពេល: ${formatTime(timeLeft)}`}</span>
+                      {/* Synchronized 3-Minute Countdown Timer & Reconnecting Badge */}
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <div
+                          className={`flex items-center gap-2 px-4 py-1.5 rounded-full font-mono text-xs font-bold transition-all ${
+                            isExpired
+                              ? 'bg-red-500/20 text-red-500 border border-red-500/50'
+                              : timeLeft <= 30
+                              ? 'bg-red-500/20 text-red-500 border border-red-500/60 animate-pulse'
+                              : 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20'
+                          }`}
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>{isExpired ? 'QR Code ផុតកំណត់ហើយ' : `ផុតកំណត់ក្នុងរយៈពេល: ${formatTime(timeLeft)}`}</span>
+                        </div>
+
+                        {pollNetworkRetries > 0 && !isExpired && !paymentSuccess && (
+                          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-mono text-[11px] font-semibold animate-pulse">
+                            <RefreshCw className="w-3 h-3 animate-spin text-amber-500" />
+                            <span>កំពុងភ្ជាប់ទៅកាន់ប្រព័ន្ធធនាគារឡើងវិញ... ({pollNetworkRetries})</span>
+                          </div>
+                        )}
                       </div>
 
                       {/* ACLEDA Bank Official Standee KHQR Card */}
@@ -705,10 +814,15 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={handleGenerateKhqr}
-                                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-rose-600/30 transition-all active:scale-95"
+                                  disabled={loading || isGeneratingRef.current}
+                                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-rose-600/30 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
                                 >
-                                  <RotateCcw className="w-3.5 h-3.5" />
-                                  បង្កើត QR ថ្មី
+                                  {loading ? (
+                                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>{loading ? 'កំពុងបង្កើត...' : 'បង្កើត QR ថ្មី'}</span>
                                 </button>
                               </div>
                             )}
@@ -727,8 +841,19 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
                         {/* Live Polling Status Bar */}
                         <div className="bg-slate-100 p-2 text-center text-[10px] text-slate-700 border-t border-slate-200 font-mono flex items-center justify-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                          <span>Listening for ACLEDA Bank confirmation...</span>
+                          {pollNetworkRetries > 0 ? (
+                            <>
+                              <RefreshCw className="w-3 h-3 text-amber-500 animate-spin" />
+                              <span className="text-amber-600 font-semibold">
+                                កំពុងភ្ជាប់ទៅកាន់ប្រព័ន្ធធនាគារឡើងវិញ... ({pollNetworkRetries})
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                              <span>Listening for ACLEDA Bank confirmation...</span>
+                            </>
+                          )}
                         </div>
                       </div>
 

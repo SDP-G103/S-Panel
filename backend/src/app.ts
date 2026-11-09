@@ -163,6 +163,8 @@ app.use('/api/services', servicesRouter);
 app.use('/api/orders', ordersRouter);
 app.use('/api/wallet', walletRouter);
 app.use('/api/payments', walletRouter);
+app.use('/api/deposit', walletRouter);
+app.use('/api/deposits', walletRouter);
 app.use('/api/user', walletRouter);
 
 // ALL /api/admin/* endpoints strictly protected with verifyToken and requireAdmin
