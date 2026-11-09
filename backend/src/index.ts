@@ -1,13 +1,13 @@
 import 'dotenv/config';
 import app from './app.js';
-import { initBackgroundWorkers } from './workers/dispatcher.js';
-import initOrderSyncJob from './jobs/orderSyncJob.js';
+import { initCampaignSyncWorker } from './workers/campaignSync.worker.js';
 
 const PORT = process.env.PORT || 5001;
 
 app.listen(PORT, () => {
   console.log(`[Project S-Panel v0.3] Targeted Growth Engine listening at http://localhost:${PORT}`);
-  // Legacy reseller sync workers retired in S-Panel v0.3
+  // Initialize automated marketing campaign progress sync worker
+  initCampaignSyncWorker();
 });
 
 export default app;

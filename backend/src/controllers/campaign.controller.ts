@@ -3,6 +3,7 @@ import { z } from 'zod';
 import prisma from '../db/prisma.js';
 import { AuthenticatedRequest } from '../middleware/auth.js';
 import { logSystemAction } from '../middleware/audit.js';
+import { dispatchCampaign } from '../services/marketing/marketingDispatcher.js';
 
 export const NICHE_RATES_PER_1K: Record<string, { name: string; rate: number }> = {
   ECOMMERCE: { name: 'E-Commerce & Retail', rate: 1.20 },
@@ -108,7 +109,7 @@ export const createCampaign = async (req: AuthenticatedRequest, res: Response): 
         },
       });
 
-      // Create Targeted Campaign record with initial status RUNNING
+      // Create Targeted Campaign record with initial status PENDING
       const campaign = await tx.campaign.create({
         data: {
           userId,
@@ -118,11 +119,16 @@ export const createCampaign = async (req: AuthenticatedRequest, res: Response): 
           targetReach,
           deliveredReach: 0,
           cost,
-          status: 'RUNNING',
+          status: 'PENDING',
         },
       });
 
       return { campaign, newBalance: updatedUser.balance };
+    });
+
+    // Trigger automated Marketing API dispatch asynchronously immediately after commit
+    dispatchCampaign(result.campaign.id).catch((err) => {
+      console.error(`[Background Dispatch Error] Campaign ${result.campaign.id}:`, err?.message);
     });
 
     await logSystemAction(req, 'CAMPAIGN_LAUNCHED', userId, {
