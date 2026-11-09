@@ -17,3 +17,4 @@ export interface CampaignSyncResult {
   status: 'RUNNING' | 'COMPLETED' | 'CANCELED';
   rawResponse?: any;
 }
+
