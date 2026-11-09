@@ -128,3 +128,4 @@ export function renderPlatformIcon(platform: PlatformKey, className = 'w-4 h-4')
       return <Globe className={className} />;
   }
 }
+

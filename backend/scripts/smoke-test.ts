@@ -116,6 +116,21 @@ async function runTests() {
     } catch (err: any) {
       assert(err.response?.status === 403, 'Privilege escalation blocked: Regular user receives HTTP 403 Forbidden on Admin route');
     }
+
+    // 3.5 Google OAuth endpoint token validation
+    try {
+      await axios.post(`${BASE_URL}/api/auth/google`, {});
+      assert(false, 'Google auth endpoint must reject missing credential');
+    } catch (err: any) {
+      assert(err.response?.status === 400, 'Google auth rejects missing credential with HTTP 400 Bad Request');
+    }
+
+    try {
+      await axios.post(`${BASE_URL}/api/auth/google`, { credential: 'invalid.google.jwt.token' });
+      assert(false, 'Google auth endpoint must reject invalid credential token');
+    } catch (err: any) {
+      assert(err.response?.status === 401, 'Google auth rejects forged/invalid token with HTTP 401 Unauthorized');
+    }
   } catch (err: any) {
     assert(false, 'User Registration & Session', err.response?.data?.error || err.message);
   }
