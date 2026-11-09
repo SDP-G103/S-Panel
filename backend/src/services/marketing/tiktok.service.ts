@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { CampaignDispatchInput, CampaignMetricResult } from './types.js';
 
 export interface CreateTikTokCampaignParams {
   campaignId: string;
@@ -31,27 +32,42 @@ export const TIKTOK_NICHE_TARGETING: Record<string, string[]> = {
 };
 
 const TIKTOK_API_BASE_URL = 'https://business-api.tiktok.com/open_api/v1.3';
-export const DEFAULT_ADVERTISER_ID = '7706162123868602388';
+export const DEFAULT_TIKTOK_ADVERTISER_ID = '7706162123868602388';
+
+/**
+ * Dispatch campaign to TikTok Business Open API (or fallback to Safe Mock Mode)
+ */
+export async function dispatchTikTok(
+  input: CampaignDispatchInput
+): Promise<{ providerCampaignId: string; status: 'RUNNING'; simulated?: boolean }> {
+  return createTikTokCampaign({
+    campaignId: input.campaignId,
+    targetUrl: input.targetUrl,
+    nicheCategory: input.nicheCategory,
+    targetReach: input.targetReach,
+    cost: input.cost,
+  });
+}
 
 /**
  * Configure TikTok Business Open API client and create a targeted campaign.
- * Targets Advertiser ID: 7706162123868602388
+ * Targets Advertiser ID: process.env.TIKTOK_ADVERTISER_ID || '7706162123868602388'
  */
 export async function createTikTokCampaign(
   params: CreateTikTokCampaignParams
 ): Promise<TikTokCampaignResult> {
   const { campaignId, targetUrl, nicheCategory, targetReach, cost } = params;
   const accessToken = process.env.TIKTOK_ACCESS_TOKEN?.trim();
-  const advertiserId = process.env.TIKTOK_ADVERTISER_ID?.trim() || DEFAULT_ADVERTISER_ID;
+  const advertiserId = process.env.TIKTOK_ADVERTISER_ID?.trim() || DEFAULT_TIKTOK_ADVERTISER_ID;
 
   // Safe Mock Mode fallback if TIKTOK_ACCESS_TOKEN is not yet configured
   if (!accessToken || accessToken === 'mock' || accessToken === 'simulation') {
-    const simulatedId = `sim_tt_${Date.now()}`;
+    const mockId = 'mock_tt_' + Date.now();
     console.info(
-      `[TikTok Marketing API] TIKTOK_ACCESS_TOKEN not set. Running in Safe Mock Mode for Advertiser ID ${advertiserId}. (Campaign: ${campaignId}, Reach: ${targetReach}, Niche: ${nicheCategory}) -> ${simulatedId}`
+      `[TikTok Marketing API] TIKTOK_ACCESS_TOKEN not set. Running in Safe Mock Mode for Advertiser ID ${advertiserId}. (Campaign: ${campaignId}, Reach: ${targetReach}, Niche: ${nicheCategory}) -> ${mockId}`
     );
     return {
-      providerCampaignId: simulatedId,
+      providerCampaignId: mockId,
       status: 'RUNNING',
       simulated: true,
     };
@@ -103,7 +119,7 @@ export async function createTikTokCampaign(
           billing_event: 'CPM',
           bid_type: 'BID_TYPE_NO_BID',
           budget_mode: 'BUDGET_MODE_DAY',
-          budget: Math.max(20, Math.ceil(cost || targetReach / 200)),
+          budget: Math.max(20, Math.ceil((cost || targetReach) / 200)),
         },
         {
           headers: {
@@ -172,19 +188,19 @@ export async function createTikTokCampaign(
 /**
  * Query /report/integrated/get/ to retrieve delivered impressions and views count
  */
-export async function getTikTokCampaignMetrics(
+export async function fetchTikTokMetrics(
   providerCampaignId: string,
   targetReach: number = 1000,
   deliveredSoFar: number = 0
-): Promise<TikTokMetricsResult> {
+): Promise<CampaignMetricResult> {
   const accessToken = process.env.TIKTOK_ACCESS_TOKEN?.trim();
-  const advertiserId = process.env.TIKTOK_ADVERTISER_ID?.trim() || DEFAULT_ADVERTISER_ID;
+  const advertiserId = process.env.TIKTOK_ADVERTISER_ID?.trim() || DEFAULT_TIKTOK_ADVERTISER_ID;
 
   // Safe Mock Mode progression
-  if (!accessToken || providerCampaignId.startsWith('sim_')) {
+  if (!accessToken || providerCampaignId.startsWith('mock_') || providerCampaignId.startsWith('sim_')) {
     const increment = Math.max(
       50,
-      Math.floor(targetReach * (0.10 + Math.random() * 0.15))
+      Math.floor(targetReach * (0.05 + Math.random() * 0.05)) // 5% to 10%
     );
     const deliveredReach = Math.min(targetReach, deliveredSoFar + increment);
     const isCompleted = deliveredReach >= targetReach;
@@ -192,8 +208,7 @@ export async function getTikTokCampaignMetrics(
     return {
       deliveredReach,
       isCompleted,
-      impressions: deliveredReach,
-      status: isCompleted ? 'COMPLETED' : 'RUNNING',
+      rawData: { mock: true, impressions: deliveredReach },
     };
   }
 
@@ -227,9 +242,7 @@ export async function getTikTokCampaignMetrics(
     return {
       deliveredReach,
       isCompleted,
-      impressions: parseInt(campaignRow?.impressions || '0', 10),
-      status: isCompleted ? 'COMPLETED' : 'RUNNING',
-      rawResponse: reportRes.data,
+      rawData: reportRes.data,
     };
   } catch (err: any) {
     console.warn(`[TikTok Metrics Sync Error] ${providerCampaignId}:`, err.message);
@@ -237,7 +250,9 @@ export async function getTikTokCampaignMetrics(
     return {
       deliveredReach: deliveredSoFar,
       isCompleted,
-      status: isCompleted ? 'COMPLETED' : 'RUNNING',
+      rawData: { error: err.message },
     };
   }
 }
+
+export const getTikTokCampaignMetrics = fetchTikTokMetrics;

@@ -4,6 +4,7 @@ import prisma from '../db/prisma.js';
 import { requireAuth, requireAdmin, AuthenticatedRequest, verifyMutationOrigin } from '../middleware/auth.js';
 import { logSystemAction } from '../middleware/audit.js';
 import { runStatusSyncJob } from '../workers/dispatcher.js';
+import { runCampaignSync } from '../workers/campaignSync.worker.js';
 import {
   approveDepositPayment,
   rejectDepositPayment,
@@ -30,6 +31,27 @@ router.get('/stats', async (req: AuthenticatedRequest, res: Response): Promise<v
     const canceledOrders = await prisma.order.count({ where: { status: 'Canceled' } });
     const partialOrders = await prisma.order.count({ where: { status: 'Partial' } });
 
+    // Campaign metrics (S-Panel v0.3 Targeted Growth Engine)
+    const totalCampaigns = await prisma.campaign.count();
+    const runningCampaigns = await prisma.campaign.count({ where: { status: 'RUNNING' } });
+    const completedCampaigns = await prisma.campaign.count({ where: { status: 'COMPLETED' } });
+    const pendingCampaigns = await prisma.campaign.count({ where: { status: 'PENDING' } });
+    const failedCampaigns = await prisma.campaign.count({ where: { status: 'FAILED' } });
+
+    const campaignFinancials = await prisma.campaign.aggregate({
+      where: {
+        status: { in: ['RUNNING', 'COMPLETED'] },
+      },
+      _sum: {
+        cost: true,
+        deliveredReach: true,
+        targetReach: true,
+      },
+    });
+
+    const campaignRevenue = campaignFinancials._sum.cost || 0;
+    const totalDeliveredReach = campaignFinancials._sum.deliveredReach || 0;
+
     // Aggregated financial calculations in database
     const orderFinancials = await prisma.order.aggregate({
       where: {
@@ -41,7 +63,7 @@ router.get('/stats', async (req: AuthenticatedRequest, res: Response): Promise<v
       },
     });
 
-    const grossRevenue = orderFinancials._sum.charge || 0;
+    const grossRevenue = (orderFinancials._sum.charge || 0) + campaignRevenue;
     const totalProviderCost = orderFinancials._sum.cost || 0;
     const netProfit = grossRevenue - totalProviderCost;
 
@@ -58,10 +80,21 @@ router.get('/stats', async (req: AuthenticatedRequest, res: Response): Promise<v
       overview: {
         totalUsers,
         totalOrders,
+        totalCampaigns,
+        campaignRevenue: parseFloat(campaignRevenue.toFixed(2)),
+        totalDeliveredReach,
         grossRevenue: parseFloat(grossRevenue.toFixed(4)),
         totalProviderCost: parseFloat(totalProviderCost.toFixed(4)),
         netProfit: parseFloat(netProfit.toFixed(4)),
         totalDeposits: parseFloat(totalDeposits.toFixed(2)),
+      },
+      campaignStats: {
+        total: totalCampaigns,
+        running: runningCampaigns,
+        completed: completedCampaigns,
+        pending: pendingCampaigns,
+        failed: failedCampaigns,
+        deliveredReach: totalDeliveredReach,
       },
       orderStats: {
         pending: pendingOrders,
@@ -258,6 +291,35 @@ router.get('/orders', async (req: AuthenticatedRequest, res: Response): Promise<
       },
     });
     res.json({ orders });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/admin/campaigns - List all targeted campaigns for S-Panel v0.3
+router.get('/campaigns', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const campaigns = await prisma.campaign.findMany({
+      take: 150,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: { select: { id: true, email: true, role: true } },
+      },
+    });
+    res.json({ campaigns });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/admin/sync-campaigns - Trigger real-time progress sync with Marketing APIs
+router.post('/sync-campaigns', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const result = await runCampaignSync();
+    if (req.user?.id) {
+      await logSystemAction(req, 'ADMIN_TRIGGER_CAMPAIGN_SYNC', req.user.id, result);
+    }
+    res.json({ message: 'Campaign progress sync completed', ...result });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

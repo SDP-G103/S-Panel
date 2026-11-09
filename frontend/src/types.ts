@@ -17,9 +17,16 @@ export interface Campaign {
   targetReach: number;
   deliveredReach: number;
   cost: number;
-  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'CANCELED' | string;
+  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'CANCELED' | 'FAILED' | string;
+  providerCampaignId?: string | null;
+  errorMessage?: string | null;
   createdAt: string;
   updatedAt: string;
+  user?: {
+    id: string;
+    email: string;
+    role?: string;
+  };
 }
 
 export interface Service {
@@ -107,10 +114,21 @@ export interface AdminStats {
   overview: {
     totalUsers: number;
     totalOrders: number;
+    totalCampaigns?: number;
+    campaignRevenue?: number;
+    totalDeliveredReach?: number;
     grossRevenue: number;
     totalProviderCost: number;
     netProfit: number;
     totalDeposits: number;
+  };
+  campaignStats?: {
+    total: number;
+    running: number;
+    completed: number;
+    pending: number;
+    failed: number;
+    deliveredReach: number;
   };
   orderStats: {
     pending: number;

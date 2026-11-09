@@ -1,6 +1,6 @@
 import cron, { ScheduledTask } from 'node-cron';
 import prisma from '../db/prisma.js';
-import { getTikTokCampaignMetrics } from '../services/marketing/tiktok.service.js';
+import { fetchCampaignMetrics } from '../services/marketing/index.js';
 
 let isSyncRunning = false;
 
@@ -38,28 +38,21 @@ export async function runCampaignSync(): Promise<{
 
     for (const campaign of runningCampaigns) {
       try {
-        let deliveredReach = campaign.deliveredReach;
-        let isCompleted = false;
+        const providerId =
+          campaign.providerCampaignId || `mock_${campaign.platform.toLowerCase()}_${campaign.id}`;
 
-        if (campaign.platform === 'TIKTOK') {
-          const metrics = await getTikTokCampaignMetrics(
-            campaign.providerCampaignId || `sim_tt_${campaign.id}`,
-            campaign.targetReach,
-            campaign.deliveredReach
-          );
-          deliveredReach = metrics.deliveredReach;
-          isCompleted = metrics.isCompleted || deliveredReach >= campaign.targetReach;
-        } else {
-          // Facebook adapter simulation progress
-          const increment = Math.max(
-            50,
-            Math.floor(campaign.targetReach * (0.10 + Math.random() * 0.15))
-          );
-          deliveredReach = Math.min(campaign.targetReach, campaign.deliveredReach + increment);
-          isCompleted = deliveredReach >= campaign.targetReach;
-        }
+        // Fetch metrics (handles both Safe Mock Mode [5-10% progression] and Live API queries)
+        const metrics = await fetchCampaignMetrics(
+          campaign.platform,
+          providerId,
+          campaign.targetReach,
+          campaign.deliveredReach
+        );
 
+        const deliveredReach = metrics.deliveredReach;
+        const isCompleted = metrics.isCompleted || deliveredReach >= campaign.targetReach;
         const newStatus = isCompleted ? 'COMPLETED' : 'RUNNING';
+
         const hasChanged =
           deliveredReach !== campaign.deliveredReach || newStatus !== campaign.status;
 

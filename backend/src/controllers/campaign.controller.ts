@@ -3,7 +3,7 @@ import { z } from 'zod';
 import prisma from '../db/prisma.js';
 import { AuthenticatedRequest } from '../middleware/auth.js';
 import { logSystemAction } from '../middleware/audit.js';
-import { createTikTokCampaign } from '../services/marketing/tiktok.service.js';
+import { dispatchCampaign } from '../services/marketing/index.js';
 
 export const NICHE_RATES_PER_1K: Record<string, { name: string; rate: number }> = {
   ECOMMERCE: { name: 'E-Commerce & Retail', rate: 1.20 },
@@ -85,7 +85,7 @@ export const createCampaign = async (req: AuthenticatedRequest, res: Response): 
     const nicheInfo = NICHE_RATES_PER_1K[nicheCategory] || { rate: 1.20 };
     const cost = parseFloat(((targetReach / 1000) * nicheInfo.rate).toFixed(3));
 
-    // 1. Execute atomic balance check and deduction inside Prisma Transaction
+    // 1. Execute atomic balance check, deduction, and campaign creation (status: 'PROCESSING') inside Prisma Transaction
     const campaign = await prisma.$transaction(async (tx) => {
       const user = await tx.user.findUnique({
         where: { id: userId },
@@ -110,7 +110,7 @@ export const createCampaign = async (req: AuthenticatedRequest, res: Response): 
         },
       });
 
-      // Create Targeted Campaign record with initial status PENDING
+      // Create Targeted Campaign record with initial status PROCESSING
       return tx.campaign.create({
         data: {
           userId,
@@ -120,35 +120,28 @@ export const createCampaign = async (req: AuthenticatedRequest, res: Response): 
           targetReach,
           deliveredReach: 0,
           cost,
-          status: 'PENDING',
+          status: 'PROCESSING',
         },
       });
     });
 
-    // 2. Dispatch to Marketing API (TikTok / Facebook)
-    let providerCampaignId: string;
+    // 2. Dispatch to Marketing API (TikTok Business API v1.3 / Meta Graph API v21.0)
     try {
-      if (platform === 'TIKTOK') {
-        const ttResult = await createTikTokCampaign({
-          campaignId: campaign.id,
-          targetUrl,
-          nicheCategory,
-          targetReach,
-          cost,
-        });
-        providerCampaignId = ttResult.providerCampaignId;
-      } else {
-        // Facebook Marketing Adapter (Safe simulation fallback)
-        const randomSuffix = Math.random().toString(36).substring(2, 8);
-        providerCampaignId = `sim_fb_${Date.now()}_${randomSuffix}`;
-      }
+      const dispatchResult = await dispatchCampaign({
+        campaignId: campaign.id,
+        platform,
+        targetUrl,
+        nicheCategory,
+        targetReach,
+        cost,
+      });
 
       // 3. Update campaign to RUNNING with providerCampaignId
       const updatedCampaign = await prisma.campaign.update({
         where: { id: campaign.id },
         data: {
           status: 'RUNNING',
-          providerCampaignId,
+          providerCampaignId: dispatchResult.providerCampaignId,
           errorMessage: null,
         },
       });
@@ -164,7 +157,7 @@ export const createCampaign = async (req: AuthenticatedRequest, res: Response): 
         nicheCategory,
         targetReach,
         cost,
-        providerCampaignId,
+        providerCampaignId: dispatchResult.providerCampaignId,
       });
 
       res.status(201).json({
@@ -177,7 +170,7 @@ export const createCampaign = async (req: AuthenticatedRequest, res: Response): 
       const errorMsg = dispatchErr.message || 'Marketing API dispatch error';
       console.error(`[Dispatch Failure] Auto-refunding Campaign ${campaign.id}:`, errorMsg);
 
-      // Auto-refund balance on dispatch failure
+      // Auto-refund balance on upstream API failure
       try {
         await prisma.$transaction(async (tx) => {
           await tx.campaign.update({

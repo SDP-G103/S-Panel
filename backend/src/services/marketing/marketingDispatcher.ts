@@ -1,10 +1,10 @@
 import prisma from '../../db/prisma.js';
 import { CampaignDispatchPayload, CampaignDispatchResult, CampaignSyncResult } from './types.js';
-import { dispatchTikTokCampaign, syncTikTokCampaignProgress } from './tiktokMarketing.service.js';
+import { dispatchCampaign as dispatchMarketingCampaign, fetchCampaignMetrics } from './index.js';
 
 /**
- * Universal Marketing API Dispatcher
- * Dispatches campaigns to appropriate platform API (TikTok / Facebook)
+ * Universal Marketing API Dispatcher by Campaign ID
+ * Loads campaign from DB, dispatches to appropriate platform API (TikTok / Facebook)
  * and handles failure recovery with automated atomic wallet refunds.
  */
 export async function dispatchCampaign(campaignId: string): Promise<CampaignDispatchResult> {
@@ -17,32 +17,15 @@ export async function dispatchCampaign(campaignId: string): Promise<CampaignDisp
     throw new Error(`Campaign ${campaignId} not found`);
   }
 
-  const payload: CampaignDispatchPayload = {
-    id: campaign.id,
-    platform: campaign.platform,
-    targetUrl: campaign.targetUrl,
-    nicheCategory: campaign.nicheCategory,
-    targetReach: campaign.targetReach,
-  };
-
   try {
-    let result: CampaignDispatchResult;
-
-    if (campaign.platform === 'TIKTOK') {
-      result = await dispatchTikTokCampaign(payload);
-    } else {
-      // Facebook Marketing Dispatcher (Simulation fallback for FB Graph Marketing API)
-      const randomSuffix = Math.random().toString(36).substring(2, 8);
-      const simulatedFbId = `sim_fb_${Date.now()}_${randomSuffix}`;
-      console.log(
-        `[Facebook Marketing Gateway] Simulated Dispatch: ${campaign.id} -> ${simulatedFbId} (Niche: ${campaign.nicheCategory})`
-      );
-      result = {
-        providerCampaignId: simulatedFbId,
-        status: 'RUNNING',
-        simulated: true,
-      };
-    }
+    const result = await dispatchMarketingCampaign({
+      campaignId: campaign.id,
+      platform: campaign.platform as 'TIKTOK' | 'FACEBOOK',
+      targetUrl: campaign.targetUrl,
+      nicheCategory: campaign.nicheCategory,
+      targetReach: campaign.targetReach,
+      cost: campaign.cost,
+    });
 
     // Update campaign record with providerCampaignId and RUNNING status
     await prisma.campaign.update({
@@ -54,7 +37,11 @@ export async function dispatchCampaign(campaignId: string): Promise<CampaignDisp
       },
     });
 
-    return result;
+    return {
+      providerCampaignId: result.providerCampaignId,
+      status: 'RUNNING',
+      simulated: result.simulated,
+    };
   } catch (dispatchErr: any) {
     const errorMsg = dispatchErr.message || 'Unknown marketing API dispatch failure';
     console.error(`[Dispatch Failure] Campaign ${campaign.id} failed:`, errorMsg);
@@ -98,23 +85,19 @@ export async function syncCampaignProgress(
     deliveredReach: number;
   }
 ): Promise<CampaignSyncResult> {
-  const providerId = campaign.providerCampaignId || `sim_tt_${campaign.id}`;
+  const providerId =
+    campaign.providerCampaignId || `mock_${campaign.platform.toLowerCase()}_${campaign.id}`;
 
-  if (campaign.platform === 'TIKTOK') {
-    return syncTikTokCampaignProgress(providerId, campaign.targetReach, campaign.deliveredReach);
-  }
-
-  // Facebook Progress Simulation
-  const increment = Math.max(
-    50,
-    Math.floor(campaign.targetReach * (0.10 + Math.random() * 0.15))
+  const metrics = await fetchCampaignMetrics(
+    campaign.platform,
+    providerId,
+    campaign.targetReach,
+    campaign.deliveredReach
   );
-  const newDelivered = Math.min(campaign.targetReach, campaign.deliveredReach + increment);
-  const status = newDelivered >= campaign.targetReach ? 'COMPLETED' : 'RUNNING';
 
   return {
-    deliveredReach: newDelivered,
-    status,
+    deliveredReach: metrics.deliveredReach,
+    status: metrics.isCompleted ? 'COMPLETED' : 'RUNNING',
+    rawResponse: metrics.rawData,
   };
 }
-

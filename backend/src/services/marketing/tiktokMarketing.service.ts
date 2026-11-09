@@ -15,6 +15,7 @@ export async function dispatchTikTokCampaign(
     targetUrl: payload.targetUrl,
     nicheCategory: payload.nicheCategory,
     targetReach: payload.targetReach,
+    cost: payload.cost,
   });
 
   return {
@@ -32,7 +33,7 @@ export async function syncTikTokCampaignProgress(
   const metrics = await getTikTokCampaignMetrics(providerCampaignId, targetReach, deliveredSoFar);
   return {
     deliveredReach: metrics.deliveredReach,
-    status: metrics.status,
-    rawResponse: metrics.rawResponse,
+    status: metrics.isCompleted ? 'COMPLETED' : 'RUNNING',
+    rawResponse: metrics.rawData,
   };
 }
