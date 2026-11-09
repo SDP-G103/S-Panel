@@ -18,13 +18,15 @@ import {
   ListOrdered,
   Search,
   Check,
+  Rocket,
 } from 'lucide-react';
-import { AdminStats, Provider, Service, SystemLog, User, ReportingCase, Order } from '../types';
+import { AdminStats, Provider, Service, SystemLog, User, ReportingCase, Order, Campaign } from '../types';
 import { AdminDeposits } from './AdminDeposits';
 import { apiUrl } from '../services/api';
+import { FacebookIcon, TikTokIcon } from './icons/PlatformIcons';
 
 export const AdminDashboard: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'orders' | 'deposits' | 'pending_deposits' | 'providers' | 'users' | 'services' | 'fb-cases' | 'logs'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'campaigns' | 'orders' | 'deposits' | 'pending_deposits' | 'providers' | 'users' | 'services' | 'fb-cases' | 'logs'>('overview');
   const [pendingDepositsCount, setPendingDepositsCount] = useState<number>(0);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -33,6 +35,11 @@ export const AdminDashboard: React.FC = () => {
   const [orderSearchQuery, setOrderSearchQuery] = useState<string>('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [campaignSearchQuery, setCampaignSearchQuery] = useState<string>('');
+  const [campaignStatusFilter, setCampaignStatusFilter] = useState<string>('all');
+  const [campaignPlatformFilter, setCampaignPlatformFilter] = useState<string>('all');
+  const [isSyncingCampaigns, setIsSyncingCampaigns] = useState<boolean>(false);
   const [services, setServices] = useState<Service[]>([]);
   const [logs, setLogs] = useState<SystemLog[]>([]);
   const [fbCases, setFbCases] = useState<ReportingCase[]>([]);
@@ -130,6 +137,13 @@ export const AdminDashboard: React.FC = () => {
         }
       }
 
+      // Load Targeted Campaigns (S-Panel v0.3)
+      const campRes = await fetch(apiUrl('/api/admin/campaigns'), { headers });
+      if (campRes.ok) {
+        const c = await campRes.json();
+        setCampaigns(c.campaigns || []);
+      }
+
       // Load Orders for Overview
       const ordersRes = await fetch(apiUrl('/api/admin/orders'), { headers });
       if (ordersRes.ok) {
@@ -221,6 +235,24 @@ export const AdminDashboard: React.FC = () => {
       loadAllAdminData();
     } catch (err: any) {
       alert(err.message);
+    }
+  };
+
+  const handleSyncCampaigns = async () => {
+    setIsSyncingCampaigns(true);
+    setActionNotice('Running background campaign progress sync with TikTok & Meta APIs...');
+    try {
+      const res = await fetch(apiUrl('/api/admin/sync-campaigns'), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      setActionNotice(`Sync complete: ${data.checked || 0} campaigns checked, ${data.updated || 0} updated, ${data.completed || 0} completed.`);
+      loadAllAdminData();
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setIsSyncingCampaigns(false);
     }
   };
 
@@ -404,6 +436,270 @@ export const AdminDashboard: React.FC = () => {
       <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase font-mono bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
         {status || 'Canceled'}
       </span>
+    );
+  };
+
+  const renderCampaignStatusBadge = (status: string) => {
+    const s = (status || '').toUpperCase();
+    if (s === 'RUNNING') {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase font-mono bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 inline-flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          Running
+        </span>
+      );
+    }
+    if (s === 'COMPLETED') {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase font-mono bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 inline-flex items-center gap-1.5">
+          <CheckCircle2 className="w-2.5 h-2.5" />
+          Completed
+        </span>
+      );
+    }
+    if (s === 'PROCESSING' || s === 'PENDING') {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase font-mono bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 inline-flex items-center gap-1.5">
+          <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+          {s === 'PROCESSING' ? 'Processing' : 'Pending'}
+        </span>
+      );
+    }
+    return (
+      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase font-mono bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 inline-flex items-center gap-1.5">
+        <AlertCircle className="w-2.5 h-2.5" />
+        {status || 'Failed'}
+      </span>
+    );
+  };
+
+  const renderCampaignsTable = (limit?: number) => {
+    const filtered = campaigns.filter((c) => {
+      const q = campaignSearchQuery.toLowerCase();
+      const matchSearch =
+        c.id.toLowerCase().includes(q) ||
+        (c.targetUrl && c.targetUrl.toLowerCase().includes(q)) ||
+        (c.user?.email && c.user.email.toLowerCase().includes(q)) ||
+        (c.nicheCategory && c.nicheCategory.toLowerCase().includes(q)) ||
+        (c.providerCampaignId && c.providerCampaignId.toLowerCase().includes(q));
+
+      const matchPlatform =
+        campaignPlatformFilter === 'all'
+          ? true
+          : c.platform.toUpperCase() === campaignPlatformFilter.toUpperCase();
+
+      const matchStatus =
+        campaignStatusFilter === 'all'
+          ? true
+          : c.status.toUpperCase() === campaignStatusFilter.toUpperCase();
+
+      return matchSearch && matchPlatform && matchStatus;
+    });
+
+    const displayCampaigns = limit ? filtered.slice(0, limit) : filtered;
+
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+              <Rocket className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase font-mono">
+                Targeted Audience Campaigns (S-PANEL v0.3)
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Direct TikTok Business &amp; Meta Graph API campaign dispatch and real-time delivery tracking
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Platform Filter Tabs */}
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-0.5 text-[11px] font-mono">
+              {[
+                { id: 'all', label: 'All Platforms' },
+                { id: 'TIKTOK', label: 'TikTok' },
+                { id: 'FACEBOOK', label: 'Facebook' },
+              ].map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setCampaignPlatformFilter(p.id)}
+                  className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                    campaignPlatformFilter === p.id
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-bold shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Status Filter Tabs */}
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-0.5 text-[11px] font-mono">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'RUNNING', label: 'Running' },
+                { id: 'COMPLETED', label: 'Done' },
+                { id: 'FAILED', label: 'Failed' },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setCampaignStatusFilter(st.id)}
+                  className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                    campaignStatusFilter === st.id
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-bold shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Search Input */}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={campaignSearchQuery}
+                onChange={(e) => setCampaignSearchQuery(e.target.value)}
+                placeholder="Search URL, user, campaign ID..."
+                className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-indigo-500 font-mono w-48 sm:w-56"
+              />
+            </div>
+
+            {/* Sync Campaigns Button */}
+            <button
+              onClick={handleSyncCampaigns}
+              disabled={isSyncingCampaigns}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 transition-all cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCampaigns ? 'animate-spin' : ''}`} />
+              <span>Sync Progress</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Campaigns Table */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs font-mono">
+              <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 font-mono uppercase border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="py-3 px-4">Platform &amp; Target</th>
+                  <th className="py-3 px-4">User</th>
+                  <th className="py-3 px-4">Niche</th>
+                  <th className="py-3 px-4">Audience Reach Progress</th>
+                  <th className="py-3 px-4">Cost</th>
+                  <th className="py-3 px-4">Provider Campaign ID</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Created Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-300">
+                {displayCampaigns.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-slate-400 font-sans text-xs">
+                      No matching campaigns found.
+                    </td>
+                  </tr>
+                ) : (
+                  displayCampaigns.map((camp, idx) => {
+                    const progressPct = Math.min(
+                      100,
+                      Math.round((camp.deliveredReach / (camp.targetReach || 1)) * 100)
+                    );
+                    return (
+                      <tr
+                        key={camp.id}
+                        className={`${
+                          idx % 2 === 0 ? 'bg-white dark:bg-slate-900/50' : 'bg-slate-50/70 dark:bg-slate-800/30'
+                        } hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors`}
+                      >
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2">
+                            <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                              {camp.platform === 'TIKTOK' ? (
+                                <TikTokIcon className="w-3.5 h-3.5" />
+                              ) : (
+                                <FacebookIcon className="w-3.5 h-3.5 text-[#1877F2]" />
+                              )}
+                            </div>
+                            <div className="flex flex-col min-w-0 max-w-[180px] sm:max-w-xs">
+                              <a
+                                href={camp.targetUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-bold text-slate-900 dark:text-white hover:underline truncate flex items-center gap-1"
+                              >
+                                <span className="truncate">{camp.targetUrl}</span>
+                                <ExternalLink className="w-2.5 h-2.5 shrink-0 opacity-50" />
+                              </a>
+                              <span className="text-[10px] text-slate-400">
+                                ID: #{camp.id.slice(0, 8)}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
+                          {camp.user?.email || 'N/A'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold font-mono bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                            {camp.nicheCategory || 'GENERAL'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 min-w-[160px]">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-bold text-slate-900 dark:text-white">
+                                {camp.deliveredReach.toLocaleString()} / {camp.targetReach.toLocaleString()}
+                              </span>
+                              <span className="text-slate-400">{progressPct}%</span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-500 ${
+                                  camp.status === 'COMPLETED'
+                                    ? 'bg-cyan-500'
+                                    : 'bg-emerald-500'
+                                }`}
+                                style={{ width: `${progressPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 font-bold text-emerald-600 dark:text-emerald-400">
+                          ${camp.cost.toFixed(2)}
+                        </td>
+                        <td className="py-3 px-4 text-slate-500 dark:text-slate-400 text-[11px] truncate max-w-[140px]">
+                          <span
+                            className="font-mono"
+                            title={camp.providerCampaignId || 'None'}
+                          >
+                            {camp.providerCampaignId || '-'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4">
+                          {renderCampaignStatusBadge(camp.status)}
+                        </td>
+                        <td className="py-3 px-4 text-right text-slate-500 dark:text-slate-400 text-[11px] whitespace-nowrap">
+                          {formatTime(camp.createdAt)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
     );
   };
 
@@ -669,6 +965,21 @@ export const AdminDashboard: React.FC = () => {
         </button>
 
         <button
+          onClick={() => setActiveTab('campaigns')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 transition-all cursor-pointer ${
+            activeTab === 'campaigns'
+              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-semibold shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60'
+          }`}
+        >
+          <Rocket className="w-3.5 h-3.5 text-indigo-400" />
+          <span>Targeted Campaigns</span>
+          <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] bg-indigo-100 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 font-mono font-bold">
+            {campaigns.length}
+          </span>
+        </button>
+
+        <button
           onClick={() => setActiveTab('orders')}
           className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 transition-all cursor-pointer ${
             activeTab === 'orders'
@@ -807,6 +1118,13 @@ export const AdminDashboard: React.FC = () => {
           <div className="pt-2">
             {renderOrdersTable(15)}
           </div>
+        </div>
+      )}
+
+      {/* Tab: Targeted Campaigns (S-Panel v0.3) */}
+      {activeTab === 'campaigns' && (
+        <div className="space-y-6">
+          {renderCampaignsTable()}
         </div>
       )}
 
