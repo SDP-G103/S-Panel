@@ -22,7 +22,7 @@ export async function dispatchCampaign(campaignId: string): Promise<CampaignDisp
       campaignId: campaign.id,
       platform: campaign.platform as 'TIKTOK' | 'FACEBOOK',
       targetUrl: campaign.targetUrl,
-      nicheCategory: campaign.nicheCategory,
+      nicheCategory: campaign.nicheCategory || 'ECOMMERCE',
       targetReach: campaign.targetReach,
       cost: campaign.cost,
     });

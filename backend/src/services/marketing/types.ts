@@ -2,7 +2,7 @@ export interface CampaignDispatchInput {
   campaignId: string;
   platform: 'TIKTOK' | 'FACEBOOK';
   targetUrl: string;
-  nicheCategory: string;
+  nicheCategory?: string | null;
   targetReach: number;
   cost: number;
 }

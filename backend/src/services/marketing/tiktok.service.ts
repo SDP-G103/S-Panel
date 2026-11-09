@@ -4,7 +4,7 @@ import { CampaignDispatchInput, CampaignMetricResult } from './types.js';
 export interface CreateTikTokCampaignParams {
   campaignId: string;
   targetUrl: string;
-  nicheCategory: string;
+  nicheCategory?: string | null;
   targetReach: number;
   cost?: number;
 }
@@ -43,7 +43,7 @@ export async function dispatchTikTok(
   return createTikTokCampaign({
     campaignId: input.campaignId,
     targetUrl: input.targetUrl,
-    nicheCategory: input.nicheCategory,
+    nicheCategory: input.nicheCategory || 'ECOMMERCE',
     targetReach: input.targetReach,
     cost: input.cost,
   });
@@ -74,7 +74,8 @@ export async function createTikTokCampaign(
   }
 
   try {
-    const interestCodes = TIKTOK_NICHE_TARGETING[nicheCategory] || ['lifestyle'];
+    const niche = nicheCategory || 'ECOMMERCE';
+    const interestCodes = TIKTOK_NICHE_TARGETING[niche] || ['lifestyle'];
 
     // 1. POST /campaign/create/
     const campaignName = `SPANEL_${campaignId.substring(0, 12)}`;

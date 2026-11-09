@@ -60,7 +60,8 @@ export async function dispatchFacebook(
   }
 
   try {
-    const interests = FB_NICHE_TARGETING[nicheCategory] || [
+    const niche = nicheCategory || 'ECOMMERCE';
+    const interests = FB_NICHE_TARGETING[niche] || [
       { id: '6003139266461', name: 'Online shopping' },
     ];
 
@@ -103,7 +104,7 @@ export async function dispatchFacebook(
             },
             flexible_spec: [
               {
-                interests: interests.map((i) => ({ id: i.id, name: i.name })),
+                interests: interests.map((i: { id: string; name: string }) => ({ id: i.id, name: i.name })),
               },
             ],
           },
@@ -233,3 +234,4 @@ export async function fetchFacebookMetrics(
     };
   }
 }
+

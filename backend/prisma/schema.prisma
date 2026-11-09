@@ -36,11 +36,11 @@ model Campaign {
   user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   platform           String   // "TIKTOK" | "FACEBOOK"
   targetUrl          String
-  nicheCategory      String   // "ECOMMERCE", "BEAUTY", "TECH", "FOOD_LIFESTYLE", "BUSINESS"
+  nicheCategory      String?  // "ECOMMERCE", "BEAUTY", "TECH", "FOOD_LIFESTYLE", "BUSINESS"
   targetReach        Int      // Desired audience count (e.g. 1000, 5000)
   deliveredReach     Int      @default(0)
   cost               Float
-  status             String   @default("PENDING") // PENDING, RUNNING, COMPLETED, CANCELED, FAILED
+  status             String   @default("PENDING") // PENDING, PROCESSING, RUNNING, COMPLETED, FAILED
   providerCampaignId String?
   errorMessage       String?
   createdAt          DateTime @default(now())
