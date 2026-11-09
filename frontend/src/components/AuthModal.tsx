@@ -25,7 +25,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onAuthSuc
 
   const GOOGLE_CLIENT_ID =
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_CLIENT_ID) ||
-    '1088737291234-s-panel-oauth.apps.googleusercontent.com';
+    '184032797083-nv5qgrijt49907jejvp8pe41cb0fd8ms.apps.googleusercontent.com';
 
   const handleGoogleCredentialResponse = async (response: { credential: string }) => {
     if (!response?.credential) {

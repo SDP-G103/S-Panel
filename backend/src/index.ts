@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import app from './app.js';
 import { initBackgroundWorkers } from './workers/dispatcher.js';
 import initOrderSyncJob from './jobs/orderSyncJob.js';

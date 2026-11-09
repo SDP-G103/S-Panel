@@ -7,7 +7,14 @@ import prisma from '../db/prisma.js';
 import { generateToken } from '../middleware/auth.js';
 import { logSystemAction } from '../middleware/audit.js';
 
-const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+let googleClient: OAuth2Client | null = null;
+const getGoogleClient = () => {
+  if (!googleClient) {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    googleClient = new OAuth2Client(clientId);
+  }
+  return googleClient;
+};
 
 const setAuthCookie = (res: Response, token: string) => {
   res.cookie('token', token, {
@@ -47,7 +54,8 @@ export const googleLogin = async (req: Request, res: Response): Promise<void> =>
     // Verify the Google ID token
     let ticket;
     try {
-      ticket = await googleClient.verifyIdToken({
+      const client = getGoogleClient();
+      ticket = await client.verifyIdToken({
         idToken: rawToken,
         audience: clientId || undefined,
       });
