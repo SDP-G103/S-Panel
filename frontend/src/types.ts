@@ -113,13 +113,13 @@ export interface Ticket {
 export interface AdminStats {
   overview: {
     totalUsers: number;
-    totalOrders: number;
+    totalOrders?: number;
     totalCampaigns?: number;
     campaignRevenue?: number;
     totalDeliveredReach?: number;
-    grossRevenue: number;
-    totalProviderCost: number;
-    netProfit: number;
+    grossRevenue?: number;
+    totalProviderCost?: number;
+    netProfit?: number;
     totalDeposits: number;
   };
   campaignStats?: {
@@ -130,7 +130,7 @@ export interface AdminStats {
     failed: number;
     deliveredReach: number;
   };
-  orderStats: {
+  orderStats?: {
     pending: number;
     inProgress: number;
     completed: number;

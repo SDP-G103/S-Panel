@@ -190,8 +190,27 @@ export const Header: React.FC<HeaderProps> = ({
             </nav>
           </div>
 
-          {/* Right Section: Unified Financial Pill, Theme Toggle, User Profile & Mobile Drawer Trigger */}
+          {/* Right Section: Active Campaigns, Unified Financial Pill, Theme Toggle, User Profile & Mobile Drawer Trigger */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 flex-shrink-0">
+            {/* Active Campaigns Quick Badge / Button */}
+            {currentUser && (
+              <button
+                type="button"
+                onClick={() => {
+                  handleNavClick('my-campaigns');
+                  setTimeout(() => {
+                    const el = document.getElementById('campaign-history-section');
+                    if (el) el.scrollIntoView({ behavior: 'smooth' });
+                  }, 50);
+                }}
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all shadow-2xs cursor-pointer whitespace-nowrap group"
+                title="View Active & Past Campaigns"
+              >
+                <Rocket className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 group-hover:scale-110 transition-transform" />
+                <span className="hidden sm:inline">Active Campaigns</span>
+              </button>
+            )}
+
             {/* 1. Unified Financial Pill (Currency Switcher + Live Balance + Quick Deposit) */}
             {currentUser ? (
               <div className="flex items-center bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700/80 rounded-xl p-1 gap-1 sm:gap-1.5 shadow-2xs flex-shrink-0">

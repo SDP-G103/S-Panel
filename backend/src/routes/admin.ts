@@ -1,16 +1,14 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import prisma from '../db/prisma.js';
-import { requireAuth, requireAdmin, AuthenticatedRequest, verifyMutationOrigin } from '../middleware/auth.js';
+import { requireAuth, requireAdmin, AuthenticatedRequest } from '../middleware/auth.js';
 import { logSystemAction } from '../middleware/audit.js';
-import { runStatusSyncJob } from '../workers/dispatcher.js';
 import { runCampaignSync } from '../workers/campaignSync.worker.js';
 import {
   approveDepositPayment,
   rejectDepositPayment,
   getPendingDeposits,
 } from '../controllers/paymentController.js';
-import { syncServicesHandler } from '../controllers/admin.controller.js';
 
 const router = Router();
 
@@ -18,18 +16,10 @@ const router = Router();
 router.use(requireAuth);
 router.use(requireAdmin);
 
-// GET /api/admin/stats - Real-time Executive & Profit Tracking Dashboard
+// GET /api/admin/stats - Real-time Executive & Campaign Performance Tracking Dashboard
 router.get('/stats', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const totalUsers = await prisma.user.count();
-    const totalOrders = await prisma.order.count();
-    
-    // Status breakdown
-    const pendingOrders = await prisma.order.count({ where: { status: 'Pending' } });
-    const inProgressOrders = await prisma.order.count({ where: { status: 'In_Progress' } });
-    const completedOrders = await prisma.order.count({ where: { status: 'Completed' } });
-    const canceledOrders = await prisma.order.count({ where: { status: 'Canceled' } });
-    const partialOrders = await prisma.order.count({ where: { status: 'Partial' } });
 
     // Campaign metrics (S-Panel v0.3 Targeted Growth Engine)
     const totalCampaigns = await prisma.campaign.count();
@@ -52,21 +42,6 @@ router.get('/stats', async (req: AuthenticatedRequest, res: Response): Promise<v
     const campaignRevenue = campaignFinancials._sum.cost || 0;
     const totalDeliveredReach = campaignFinancials._sum.deliveredReach || 0;
 
-    // Aggregated financial calculations in database
-    const orderFinancials = await prisma.order.aggregate({
-      where: {
-        status: { in: ['Completed', 'In_Progress', 'Partial'] },
-      },
-      _sum: {
-        charge: true,
-        cost: true,
-      },
-    });
-
-    const grossRevenue = (orderFinancials._sum.charge || 0) + campaignRevenue;
-    const totalProviderCost = orderFinancials._sum.cost || 0;
-    const netProfit = grossRevenue - totalProviderCost;
-
     // Aggregated Total Deposits directly in database
     const depositFinancials = await prisma.transaction.aggregate({
       where: { status: 'success' },
@@ -79,13 +54,9 @@ router.get('/stats', async (req: AuthenticatedRequest, res: Response): Promise<v
     res.json({
       overview: {
         totalUsers,
-        totalOrders,
         totalCampaigns,
         campaignRevenue: parseFloat(campaignRevenue.toFixed(2)),
         totalDeliveredReach,
-        grossRevenue: parseFloat(grossRevenue.toFixed(4)),
-        totalProviderCost: parseFloat(totalProviderCost.toFixed(4)),
-        netProfit: parseFloat(netProfit.toFixed(4)),
         totalDeposits: parseFloat(totalDeposits.toFixed(2)),
       },
       campaignStats: {
@@ -96,14 +67,36 @@ router.get('/stats', async (req: AuthenticatedRequest, res: Response): Promise<v
         failed: failedCampaigns,
         deliveredReach: totalDeliveredReach,
       },
-      orderStats: {
-        pending: pendingOrders,
-        inProgress: inProgressOrders,
-        completed: completedOrders,
-        partial: partialOrders,
-        canceled: canceledOrders,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/admin/campaigns - List all targeted campaigns for S-Panel v0.3
+router.get('/campaigns', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const campaigns = await prisma.campaign.findMany({
+      take: 150,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: { select: { id: true, email: true, role: true } },
       },
     });
+    res.json({ campaigns });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/admin/sync-campaigns - Trigger real-time progress sync with Marketing APIs
+router.post('/sync-campaigns', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const result = await runCampaignSync();
+    if (req.user?.id) {
+      await logSystemAction(req, 'ADMIN_TRIGGER_CAMPAIGN_SYNC', req.user.id, result);
+    }
+    res.json({ message: 'Campaign progress sync completed', ...result });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -121,7 +114,7 @@ router.get('/users', async (req: AuthenticatedRequest, res: Response): Promise<v
         apiKey: true,
         createdAt: true,
         _count: {
-          select: { orders: true, transactions: true },
+          select: { campaigns: true, transactions: true },
         },
       },
       orderBy: { createdAt: 'desc' },
@@ -184,147 +177,6 @@ router.post('/users/:id/balance', async (req: AuthenticatedRequest, res: Respons
   }
 });
 
-// Providers Management
-// GET /api/admin/providers
-router.get('/providers', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const providers = await prisma.provider.findMany({
-      include: {
-        _count: { select: { services: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    res.json({ providers });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-const providerSchema = z.object({
-  name: z.string().min(1),
-  apiUrl: z.string().url(),
-  apiKey: z.string().min(1),
-  status: z.enum(['active', 'inactive']).default('active'),
-});
-
-// POST /api/admin/providers
-router.post('/providers', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const data = providerSchema.parse(req.body);
-    const provider = await prisma.provider.create({ data });
-    await logSystemAction(req, 'PROVIDER_CREATE', req.user!.id, { providerId: provider.id, name: provider.name });
-    res.status(201).json({ message: 'Provider created successfully', provider });
-  } catch (err: any) {
-    res.status(400).json({ error: err.message });
-  }
-});
-
-// PUT /api/admin/providers/:id
-router.put('/providers/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const { id } = req.params;
-    const data = providerSchema.partial().parse(req.body);
-    const provider = await prisma.provider.update({
-      where: { id },
-      data,
-    });
-    await logSystemAction(req, 'PROVIDER_UPDATE', req.user!.id, { providerId: id });
-    res.json({ message: 'Provider updated', provider });
-  } catch (err: any) {
-    res.status(400).json({ error: err.message });
-  }
-});
-
-// DELETE /api/admin/providers/:id
-router.delete('/providers/:id', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const { id } = req.params;
-    await prisma.provider.delete({ where: { id } });
-    await logSystemAction(req, 'PROVIDER_DELETE', req.user!.id, { providerId: id });
-    res.json({ message: 'Provider deleted' });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// GET /api/admin/logs - View System Audit Trail
-router.get('/logs', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const logs = await prisma.systemLog.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-      include: {
-        user: { select: { email: true, role: true } },
-      },
-    });
-
-    res.json({ logs });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// POST /api/admin/services/sync - Synchronize services from Khmer-SMM provider with profit margin
-router.post('/services/sync', verifyMutationOrigin, syncServicesHandler);
-
-// POST /api/admin/sync-orders - Trigger manual status sync & refund check
-router.post('/sync-orders', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const result = await runStatusSyncJob();
-    await logSystemAction(req, 'ADMIN_TRIGGER_STATUS_SYNC', req.user!.id, result);
-    res.json({ message: 'Order status sync completed', ...result });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// GET /api/admin/orders - List all recent orders for admin overview
-router.get('/orders', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const orders = await prisma.order.findMany({
-      take: 100,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        user: { select: { id: true, email: true } },
-        service: { select: { id: true, name: true, category: true } },
-      },
-    });
-    res.json({ orders });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// GET /api/admin/campaigns - List all targeted campaigns for S-Panel v0.3
-router.get('/campaigns', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const campaigns = await prisma.campaign.findMany({
-      take: 150,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        user: { select: { id: true, email: true, role: true } },
-      },
-    });
-    res.json({ campaigns });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// POST /api/admin/sync-campaigns - Trigger real-time progress sync with Marketing APIs
-router.post('/sync-campaigns', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  try {
-    const result = await runCampaignSync();
-    if (req.user?.id) {
-      await logSystemAction(req, 'ADMIN_TRIGGER_CAMPAIGN_SYNC', req.user.id, result);
-    }
-    res.json({ message: 'Campaign progress sync completed', ...result });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 // PATCH /api/admin/users/:id/role - Update user role
 router.patch('/users/:id/role', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
@@ -342,6 +194,23 @@ router.patch('/users/:id/role', async (req: AuthenticatedRequest, res: Response)
     });
     await logSystemAction(req, 'ADMIN_UPDATE_ROLE', req.user!.id, { targetUserId: id, role: normalizedRole });
     res.json({ message: 'User role updated', user: updated });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/admin/logs - View System Audit Trail
+router.get('/logs', async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const logs = await prisma.systemLog.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        user: { select: { email: true, role: true } },
+      },
+    });
+
+    res.json({ logs });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
